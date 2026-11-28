@@ -984,7 +984,7 @@ function vDirecto() {
   const estado = oficial ? 'Puntos definitivos de la jornada.' : dir?.jornada === J ? `Última actualización: ${new Date(dir.actualizado).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Se actualiza solo cada 15 minutos mientras hay partidos (los datos de FutbolFantasy pueden tardar un rato tras cada partido).` : 'Aún no hay datos de esta jornada: aparecerán en cuanto termine el primer partido.';
   const detalle = f => {
     const d = f.st && forzado(jor, f.jid) == null ? desgloseJugador(f.jid, f.st, f.cap) : [];
-    const txt = f.pend ? 'Aún no ha jugado su equipo' : f.espera ? 'No jugó · puede entrar un suplente que aún no ha jugado' : f.nojugo ? 'No jugó' : f.st ? [`${f.st.min}'`, ...d.map(x => `${x.txt} ${x.pts > 0 ? '+' : ''}${x.pts}`)].join(' · ') : '';
+    const txt = f.pend ? 'Aún no ha jugado su equipo' : f.espera ? 'No jugó · puede entrar un suplente que aún no ha jugado' : f.nojugo ? 'No jugó' : f.st ? [`${f.st.minAprox ? '≈' : ''}${f.st.min}'`, ...d.map(x => `${x.txt} ${x.pts > 0 ? '+' : ''}${x.pts}`)].join(' · ') : '';
     return h('div', { class: 'dj' + (f.pend ? ' pend' : '') }, h('span', { class: 'pchip' }, jug(f.jid).p),
       h('div', { style: 'min-width:0' }, h('div', { class: 'nm' }, jug(f.jid).n + (f.cap ? ' (C)' : '')), h('div', { class: 'sub' }, jug(f.jid).c + (f.entraPor ? ' · entra por ' + jug(f.entraPor).n : '') + (txt ? ' · ' + txt : ''))),
       h('div', { class: 'pt' }, f.pts == null ? '…' : f.pts));

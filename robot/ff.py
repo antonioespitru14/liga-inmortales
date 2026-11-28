@@ -32,7 +32,16 @@ def fila_jornada(html, J):
     td = row.select_one('td.picas'); n = len(td.select('img.pica')) if td else 0
     tp = td.get_text(strip=True) if td else ''
     goles, gp = _num(row, 'goles'), _num(row, 'goles-penalti')
-    return {'min': int(mm.group(1)) if mm else 0, 'g': max(0, goles - gp), 'gp': gp, 'pf': _num(row, 'penaltis-fallados'),
+    minutos, aprox = (int(mm.group(1)) if mm else 0), False
+    if not mm:
+        # Recién jugado el partido FutbolFantasy aún no pone los minutos: se estiman con el cambio o con sus estadísticas.
+        cam = row.select_one('.cambio'); ct = re.sub(r'\s+', ' ', cam.get_text(' ')) if cam else ''
+        alts = ' '.join(i.get('alt', '') for i in cam.select('img')) if cam else ''
+        mc = re.search(r"(\d+)'", ct)
+        if mc and 'Salida' in alts: minutos, aprox = int(mc.group(1)), True
+        elif mc and 'Entrada' in alts: minutos, aprox = max(1, 90 - int(mc.group(1))), True
+        elif re.search(r'Precisión pases|Despejes|Tiros|Paradas|Balones|Posesiones|Faltas|Regates', t): minutos, aprox = 90, True
+    return {'min': minutos, 'minAprox': aprox, 'g': max(0, goles - gp), 'gp': gp, 'pf': _num(row, 'penaltis-fallados'),
             'a': _num(row, 'asistencias'), 'tr': _num(row, 'tarjeta-roja'), 'res': res, 'ge': ge if ge is not None else 0,
             'gec': int(enc.group(1)) if enc else 0, 'picas': n if n else (tp or '-'), 'score': score}
 
