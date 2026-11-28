@@ -983,16 +983,19 @@ function vDirecto() {
   const partidosJ = (D.calendario || []).filter(m => m.j === J);
   const nJugados = partidosJ.filter(m => jugados.has(m.l) && jugados.has(m.v)).length;
   const estado = oficial ? 'Puntos definitivos de la jornada.' : dir?.jornada === J ? `Última actualización: ${new Date(dir.actualizado).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Los puntos se actualizan a mano con las fichas de los partidos de FutbolFantasy.` : 'Aún no hay datos de esta jornada: aparecerán en cuanto termine el primer partido.';
+  // Partidos leídos poco después de acabar: FutbolFantasy aún puede cambiar las picas.
+  const provClubs = new Set(!oficial && dir?.jornada === J ? (dir.provisionales || []).flatMap(k => k.split('-')) : []);
   const detalle = f => {
     const d = f.st && forzado(jor, f.jid) == null ? desgloseJugador(f.jid, f.st, f.cap) : [];
     const txt = f.pend ? 'Aún no ha jugado su equipo' : f.espera ? 'No jugó · puede entrar un suplente que aún no ha jugado' : f.nojugo ? 'No jugó' : f.st ? [`${f.st.minAprox ? '≈' : ''}${f.st.min}'`, ...d.map(x => `${x.txt} ${x.pts > 0 ? '+' : ''}${x.pts}`)].join(' · ') : '';
     return h('div', { class: 'dj' + (f.pend ? ' pend' : '') }, h('span', { class: 'pchip' }, jug(f.jid).p),
-      h('div', { style: 'min-width:0' }, h('div', { class: 'nm' }, jug(f.jid).n + (f.cap ? ' (C)' : '')), h('div', { class: 'sub' }, jug(f.jid).c + (f.entraPor ? ' · entra por ' + jug(f.entraPor).n : '') + (txt ? ' · ' + txt : ''))),
+      h('div', { style: 'min-width:0' }, h('div', { class: 'nm' }, jug(f.jid).n + (f.cap ? ' (C)' : '')), h('div', { class: 'sub' }, jug(f.jid).c + (f.entraPor ? ' · entra por ' + jug(f.entraPor).n : '') + (txt ? ' · ' + txt : '') + (f.st && provClubs.has(jug(f.jid).c) ? ' · picas provisionales' : ''))),
       h('div', { class: 'pt' }, f.pts == null ? '…' : f.pts));
   };
   return [h('section', { class: 'panel' },
     h('div', { class: 'row between' }, h('h2', {}, 'En directo'), h('label', { class: 'f' }, 'Jornada', selJ)),
     h('p', { class: 'sub', style: 'margin:4px 0 4px' }, `${nJugados} de ${partidosJ.length || 10} partidos jugados. ${estado}`),
+    provClubs.size ? h('p', { class: 'sub', style: 'margin:0 0 4px' }, `Picas provisionales en: ${dir.provisionales.join(', ')}. FutbolFantasy las ajusta durante unas horas tras el partido; se corrigen en la siguiente actualización.`) : '',
     h('p', { class: 'sub', style: 'margin:0 0 10px' }, 'Puntos provisionales con las reglas de la liga (capitán incluido, sin los puntos extra del podio, que se suman al cerrar la jornada). Toca un equipo para ver su once.'),
     h('div', { class: 'directo' }, filas.map(({ p, r }) => {
       const abierto = UI.dirAbierto === p.id, pos = valores.indexOf(r.total) + 1;

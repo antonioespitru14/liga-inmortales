@@ -74,7 +74,7 @@ def main():
             enlaces[(l.get('alt'), v.get('alt'))] = a['href']
     por_slug = {}
     for jid, (nombre, club) in liga['jugadores'].items(): por_slug.setdefault((liga['slugs'].get(jid, jid.split('.')[0]), club), jid)
-    stats, resultados, errores = {}, {}, []
+    stats, resultados, errores, provisionales = {}, {}, [], []
     for (l, v), url in enlaces.items():
         fp = inicio.get(l) or inicio.get(v)
         if fp and fp > ahora: continue                      # aún no ha empezado
@@ -83,16 +83,17 @@ def main():
         jugadores, (gl, gv) = ff.partido(html)
         if gl is None: continue
         resultados[f'{l}-{v}'] = f'{gl}-{gv}'
+        if fp and ahora - fp < datetime.timedelta(hours=5): provisionales.append(f'{l}-{v}')   # picas aún pueden cambiar
         for slug, st in jugadores.items():
             jid = por_slug.get((slug, l)) or por_slug.get((slug, v))
             if jid: st.pop('eventos', None); stats[jid] = st
         time.sleep(1)
     salida_f = RAIZ / 'directo.json'
     previo = json.loads(salida_f.read_text()) if salida_f.exists() else {}
-    if previo.get('jornada') == J and previo.get('stats') == stats and previo.get('resultados') == resultados:
+    if previo.get('jornada') == J and previo.get('stats') == stats and previo.get('resultados') == resultados and previo.get('provisionales') == provisionales:
         print(f'Jornada {J}: sin cambios ({len(resultados)} partidos).'); return
     salida = {'jornada': J, 'actualizado': ahora.isoformat(timespec='minutes'), 'fuente': 'FutbolFantasy (fichas de partido, Biwenger Picas)',
-              'resultados': resultados, 'stats': stats, 'errores': errores}
+              'resultados': resultados, 'provisionales': provisionales, 'stats': stats, 'errores': errores}
     salida_f.write_text(json.dumps(salida, ensure_ascii=False, separators=(',', ':')))
     print(f'Jornada {J}: {len(resultados)} partidos {resultados}, {len(stats)} jugadores, errores {errores}')
 
