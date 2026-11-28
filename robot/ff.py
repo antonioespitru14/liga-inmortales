@@ -61,3 +61,35 @@ def buscar_slug(html_equipo, nombre):
 def norm(s):
     import unicodedata
     return re.sub(r'[^a-z0-9]+', ' ', unicodedata.normalize('NFKD', s).encode('ascii', 'ignore').decode().lower()).strip()
+
+def partido(html):
+    """Ficha de un partido: {slug: stats} de todos los jugadores que jugaron o estaban convocados, y el marcador."""
+    soup = BeautifulSoup(html, 'lxml')
+    res = soup.select_one('.resultado'); txt = re.sub(r'\s+', ' ', res.get_text(' ')).strip() if res else ''
+    m = re.search(r'(\d+)\s+(\d+)', txt)
+    gl, gv = (int(m.group(1)), int(m.group(2))) if m else (None, None)
+    tablas = [t for t in soup.select('table.tablestats') if t.select('tr.plegable td.picas')][:2]
+    out = {}
+    for lado, tabla in enumerate(tablas):
+        gf, ge = (gl, gv) if lado == 0 else (gv, gl)
+        for row in tabla.select('tr.plegable'):
+            td = row.select_one('td.picas')
+            if not td: continue
+            des = row.find_next_sibling('tr')
+            if des is None or 'desglose' not in (des.get('class') or []): continue
+            a = des.select_one('a[href*="/jugadores/"]')
+            if not a: continue
+            slug = re.search(r'/jugadores/([^/"?#]+)', a['href']).group(1)
+            lf = des.select_one('.desg.laliga-fantasy'); t = re.sub(r'\s+', ' ', lf.get_text(' ')) if lf else ''
+            mm = re.search(r'(\d+)\s*Minutos jugados', t)
+            todo = re.sub(r'\s+', ' ', des.get_text(' '))
+            enc = re.search(r'(\d+)\s*Goles encajados', todo) or re.search(r'(\d+)\s*Goles en contra', t)
+            ev = [i.get('alt', '') for i in row.select('td.events img')]
+            gp = sum(1 for e in ev if re.search(r'penalti', e, re.I) and re.search(r'gol', e, re.I))
+            n = len(td.select('img.pica')); tp = td.get_text(strip=True)
+            out[slug] = {'min': int(mm.group(1)) if mm else 0, 'g': sum(1 for e in ev if e == 'Gol'), 'gp': gp,
+                         'pf': sum(1 for e in ev if re.search(r'penalti fallado', e, re.I)), 'a': sum(1 for e in ev if e == 'Asistencia'),
+                         'tr': sum(1 for e in ev if re.search(r'roja|expuls|doble amarilla', e, re.I)),
+                         'res': None if gf is None else ('G' if gf > ge else 'P' if gf < ge else 'E'), 'ge': ge or 0,
+                         'gec': int(enc.group(1)) if enc else 0, 'picas': n if n else (tp or '-'), 'eventos': ev}
+    return out, (gl, gv)

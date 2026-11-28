@@ -1,8 +1,9 @@
-# Robot de puntos en directo: lee en FutbolFantasy los datos de la jornada en juego de los jugadores
-# que tienen los equipos de la liga y los deja en directo.json (la web lo lee cada pocos minutos).
+# Puntos en directo (se lanza a mano): lee en FutbolFantasy las fichas de los partidos ya empezados
+# de la jornada en juego y deja los datos de cada jugador en directo.json (la web lo lee cada pocos minutos).
 import json, os, re, sys, time, datetime, pathlib, urllib.request, urllib.error
 from zoneinfo import ZoneInfo
 import ff
+from bs4 import BeautifulSoup
 
 AQUI = pathlib.Path(__file__).parent
 RAIZ = AQUI.parent
@@ -64,51 +65,36 @@ def main():
     # Sin partidos de la jornada empezados en las últimas 40 horas, no hay nada nuevo que leer.
     if not forzar and partidos and not any(fp and ahora - datetime.timedelta(hours=40) <= fp <= ahora for fp in inicio.values()):
         print(f'Jornada {J}: ningún partido reciente. Nada que hacer.'); sys.exit(3)
-    # Jugadores de los equipos en la jornada J (plantillas + fichajes guardados en la web).
-    movs = firestore('movimientos?pageSize=300') or []
-    movs = liga['movimientos'] + movs
-    movs.sort(key=lambda m: (int(m.get('desdeJornada') or 0), m.get('creado') or ''))
-    tienen = set()
-    for eid, pl in liga['plantillas'].items():
-        pl = list(pl)
-        for m in movs:
-            if m.get('equipo') != eid or int(m.get('desdeJornada') or 0) > J: continue
-            if m.get('sale') in pl: pl.remove(m['sale'])
-            if m.get('entra') and m['entra'] not in pl: pl.append(m['entra'])
-        tienen.update(pl)
-    slugs_f = AQUI / 'slugs.json'
-    slugs = {**liga['slugs'], **(json.loads(slugs_f.read_text()) if slugs_f.exists() else {})}
+    # Fichas de los partidos de la jornada (FutbolFantasy): marcador, minutos, goles, picas... de cada jugador.
+    cal = get(f'{FF}/laliga/calendario') or ''
+    enlaces = {}
+    for a in BeautifulSoup(cal, 'lxml').select('a.partido'):
+        fa = a.select_one('.fase'); l = a.select_one('.local img'); v = a.select_one('.visitante img')
+        if fa and fa.get_text(strip=True) == f'Jornada {J}' and l and v and a.get('href'):
+            enlaces[(l.get('alt'), v.get('alt'))] = a['href']
+    por_slug = {}
+    for jid, (nombre, club) in liga['jugadores'].items(): por_slug.setdefault((liga['slugs'].get(jid, jid.split('.')[0]), club), jid)
+    stats, resultados, errores = {}, {}, []
+    for (l, v), url in enlaces.items():
+        fp = inicio.get(l) or inicio.get(v)
+        if fp and fp > ahora: continue                      # aún no ha empezado
+        html = get(url)
+        if not html: errores.append(f'{l}-{v}'); continue
+        jugadores, (gl, gv) = ff.partido(html)
+        if gl is None: continue
+        resultados[f'{l}-{v}'] = f'{gl}-{gv}'
+        for slug, st in jugadores.items():
+            jid = por_slug.get((slug, l)) or por_slug.get((slug, v))
+            if jid: st.pop('eventos', None); stats[jid] = st
+        time.sleep(1)
     salida_f = RAIZ / 'directo.json'
     previo = json.loads(salida_f.read_text()) if salida_f.exists() else {}
-    stats = dict(previo.get('stats', {})) if previo.get('jornada') == J else {}
-    sin_fila, errores, paginas_equipo = [], [], {}
-    for jid in sorted(tienen):
-        j = liga['jugadores'].get(jid)
-        if not j: continue
-        nombre, club = j
-        fp = inicio.get(club)
-        if fp and fp > ahora: stats.pop(jid, None); continue   # su partido aún no ha empezado: no hay datos válidos
-        slug = slugs.get(jid) or jid.split('.')[0]
-        html = get(f'{FF}/jugadores/{slug}/laliga-26-27')
-        if html is None or 'tablestats' not in html:
-            ce = liga['clubSlug'].get(club)
-            if ce and ce not in paginas_equipo: paginas_equipo[ce] = get(f'{FF}/laliga/equipos/{ce}') or ''
-            nuevo = ff.buscar_slug(paginas_equipo.get(ce, ''), nombre) if ce else None
-            if nuevo and nuevo != slug:
-                slug = slugs[jid] = nuevo; html = get(f'{FF}/jugadores/{slug}/laliga-26-27')
-        if not html: errores.append(jid); continue
-        fila = ff.fila_jornada(html, J)
-        if fila is None: sin_fila.append(jid)
-        else: stats[jid] = fila
-        time.sleep(0.8)
-    nuevos = {k: v for k, v in slugs.items() if liga['slugs'].get(k) != v}
-    if nuevos: slugs_f.write_text(json.dumps(nuevos, ensure_ascii=False, indent=0, sort_keys=True))
-    if previo.get('jornada') == J and previo.get('stats') == stats:
-        print(f'Jornada {J}: sin cambios ({len(stats)} jugadores con datos).'); return
-    salida = {'jornada': J, 'actualizado': ahora.isoformat(timespec='minutes'), 'fuente': 'FutbolFantasy (Biwenger Picas)',
-              'stats': stats, 'sinDatos': sorted(sin_fila), 'errores': sorted(errores)}
+    if previo.get('jornada') == J and previo.get('stats') == stats and previo.get('resultados') == resultados:
+        print(f'Jornada {J}: sin cambios ({len(resultados)} partidos).'); return
+    salida = {'jornada': J, 'actualizado': ahora.isoformat(timespec='minutes'), 'fuente': 'FutbolFantasy (fichas de partido, Biwenger Picas)',
+              'resultados': resultados, 'stats': stats, 'errores': errores}
     salida_f.write_text(json.dumps(salida, ensure_ascii=False, separators=(',', ':')))
-    print(f'Jornada {J}: {len(stats)} con datos, {len(sin_fila)} sin datos aún, {len(errores)} errores: {errores[:10]}')
+    print(f'Jornada {J}: {len(resultados)} partidos {resultados}, {len(stats)} jugadores, errores {errores}')
 
 if __name__ == '__main__':
     main()
