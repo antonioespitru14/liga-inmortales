@@ -11,6 +11,6 @@ jobs:
       - run: |
           mkdir m && cd m
           UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
-          for p in 22557-levante-racing 22559-betis-rayo 22558-malaga-athletic; do curl -s -A "$UA" -o $p.html https://www.futbolfantasy.com/partidos/$p; done
+          for p in 22543-athletic-espanyol 22544-alaves-deportivo 22549-rayo-valencia 22552-sevilla-betis 22550-real-madrid-celta 22545-barcelona-villarreal 22551-racing-real-sociedad 22548-osasuna-malaga 22546-getafe-atletico 22547-levante-elche ; do curl -s -A "$UA" -o $p.html https://www.futbolfantasy.com/partidos/$p; done
           git init -q -b muestras-ff && git add . && git -c user.name=robot -c user.email=robot@users.noreply.github.com commit -qm muestras
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" muestras-ff
