@@ -1,9 +1,6 @@
-name: Puntos en directo
-# Cada hora (GitHub no garantiza más frecuencia) se lanza una tanda que lee FutbolFantasy cada 15 minutos
-# durante unos 55 minutos, solo si hay partidos de la jornada empezados en las últimas 40 horas.
+name: Puntos en directo (a mano)
+# Solo a mano: se lanza al cambiar robot/pedir.txt (o desde Actions). Una lectura de FutbolFantasy.
 on:
-  schedule:
-    - cron: '2 * * * *'
   workflow_dispatch:
     inputs:
       jornada:
