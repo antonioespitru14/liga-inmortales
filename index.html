@@ -170,7 +170,8 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
 .dhead:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .dteam .desglose { padding: 0 12px 10px !important; }
 .dj.pend { opacity: .6; }
-@media (max-width: 480px) { .dhead { grid-template-columns: auto auto minmax(0,1fr) auto; } .dhead > .sub { display: none; } }
+.dhead .jugaron { font-size: .8rem; color: var(--muted, #667); white-space: nowrap; }
+@media (max-width: 480px) { .dhead { gap: 6px; padding: 10px 8px; } .dhead .jugaron { font-size: .72rem; } }
 .rol { display: flex; flex-wrap: wrap; gap: 6px; }
 .chipbtn { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-weight: 500; font-size: .82rem; }
 .chipbtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -958,7 +959,7 @@ function puntuarDirecto(eid, jor, jugados, definitivo) {
     const espera = al.suplentes.some(x => !usados.has(x) && jug(x).p === jug(tid).p && pendiente(x));
     filas.push({ jid: tid, pts: espera ? null : 0, nojugo: true, espera });
   }
-  return { al, filas, total: r1(filas.reduce((t, f) => t + (f.pts || 0), 0)), jugados: filas.filter(f => f.pts != null).length };
+  return { al, filas, total: r1(filas.reduce((t, f) => t + (f.pts || 0), 0)), jugados: filas.filter(f => f.st && f.st.min > 0).length };
 }
 // «Sab 28/11 21:00» (hora de España) -> milisegundos. Temporada 2026-27: de julio a diciembre es 2026.
 function fechaPartido(f) {
@@ -1002,7 +1003,7 @@ function vDirecto() {
       return h('div', { class: 'dteam' + (abierto ? ' abierto' : '') },
         h('button', { type: 'button', class: 'dhead', 'aria-expanded': abierto ? 'true' : 'false', onclick: () => { UI.dirAbierto = abierto ? null : p.id; render(); } },
           h('span', { class: 'pos' }, pos), h('span', { class: 'dot', style: 'background:' + p.color }), h('b', {}, p.nombre + (p.id === mio ? ' (tú)' : '')),
-          h('span', { class: 'sub' }, `${r.jugados}/11 con puntos`), h('span', { class: 'total' }, r.total)),
+          h('span', { class: 'jugaron', title: 'Jugadores de su once que ya han jugado' }, `${r.jugados}/11 jugados`), h('span', { class: 'total' }, r.total)),
         abierto ? h('div', { class: 'desglose', style: 'padding:4px 0 8px' }, [...r.filas].sort((a, b) => POS_ORDEN.indexOf(jug(a.entraPor || a.jid).p) - POS_ORDEN.indexOf(jug(b.entraPor || b.jid).p)).map(detalle),
           r.al.suplentes.length ? h('div', { class: 'sub', style: 'margin-top:6px' }, 'Suplentes: ' + r.al.suplentes.map(x => jug(x).n + (jor.stats[x] ? ` (${jor.stats[x].min ? puntosJugador(x, statsJornada(jor)[x]) + ' pts' : 'no jugó'})` : '')).join(', ')) : '') : '');
     })))];
