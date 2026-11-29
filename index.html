@@ -936,7 +936,7 @@ async function cargarNombres() {
 
 /* ---------- Router y carga ---------- */
 /* ---------- En directo ---------- */
-// directo.json lo escribe, a mano, el flujo «Puntos en directo (a mano)» del repositorio (fichas de partido de FutbolFantasy).
+// directo.json lo escribe el robot «Puntos en directo» del repositorio (fichas de partido de FutbolFantasy, cada 15 min en jornada).
 const URL_DIRECTO = 'https://raw.githubusercontent.com/antonioespitru14/liga-inmortales/main/directo.json';
 async function cargarDirecto() {
   if (!window.LIGA_WEB) return;
@@ -983,7 +983,7 @@ function vDirecto() {
   const selJ = h('select', { id: 'selJornadaDir', onchange: e => { UI.jornadaDir = Number(e.target.value); render(); } }, opciones.map(n => h('option', { value: n, selected: n === J }, 'Jornada ' + n)));
   const partidosJ = (D.calendario || []).filter(m => m.j === J);
   const nJugados = partidosJ.filter(m => jugados.has(m.l) && jugados.has(m.v)).length;
-  const estado = oficial ? 'Puntos definitivos de la jornada.' : dir?.jornada === J ? `Última actualización: ${new Date(dir.actualizado).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Los puntos se actualizan a mano con las fichas de los partidos de FutbolFantasy.` : 'Aún no hay datos de esta jornada: aparecerán en cuanto termine el primer partido.';
+  const estado = oficial ? 'Puntos definitivos de la jornada.' : dir?.jornada === J ? `Última actualización: ${new Date(dir.actualizado).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}. Se actualiza solo cada 15 minutos mientras hay partidos, con las fichas de los partidos de FutbolFantasy.` : 'Aún no hay datos de esta jornada: aparecerán en cuanto termine el primer partido.';
   // Partidos leídos poco después de acabar: FutbolFantasy aún puede cambiar las picas.
   const provClubs = new Set(!oficial && dir?.jornada === J ? (dir.provisionales || []).flatMap(k => k.split('-')) : []);
   const detalle = f => {

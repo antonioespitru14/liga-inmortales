@@ -1,6 +1,9 @@
-name: Puntos en directo (a mano)
-# Solo a mano: se lanza al cambiar robot/pedir.txt (o desde Actions). Una lectura de FutbolFantasy.
+name: Puntos en directo
+# Automático: GitHub lo lanza cada hora y lee las fichas de partido de FutbolFantasy 4 veces (cada 15 min),
+# solo si hay partidos de la jornada empezados en las últimas 40 horas. También a mano cambiando robot/pedir.txt.
 on:
+  schedule:
+    - cron: '2 * * * *'
   workflow_dispatch:
     inputs:
       jornada:
@@ -32,7 +35,7 @@ jobs:
         env:
           JORNADA: ${{ inputs.jornada }}
           FORZAR: ${{ (inputs.forzar || github.event_name == 'push') && '1' || '0' }}
-          VUELTAS: '1'
+          VUELTAS: ${{ github.event_name == 'schedule' && '4' || '1' }}
         run: |
           git config user.name "Robot de la liga"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
