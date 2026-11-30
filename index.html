@@ -956,8 +956,10 @@ function puntuarDirecto(eid, jor, jugados, definitivo) {
     if (pendiente(tid)) { filas.push({ jid: tid, pts: null, cap: tid === al.capitan, pend: true }); continue; }
     const sup = al.suplentes.find(x => !usados.has(x) && jug(x).p === jug(tid).p && stats[x]?.min > 0);
     if (sup) { usados.add(sup); filas.push({ jid: sup, pts: pj(sup, stats[sup], false), st: stats[sup], entraPor: tid }); continue; }
-    const espera = al.suplentes.some(x => !usados.has(x) && jug(x).p === jug(tid).p && pendiente(x));
-    filas.push({ jid: tid, pts: espera ? null : 0, nojugo: true, espera });
+    // Si queda un suplente de su posición cuyo equipo aún no ha jugado, entra ya él (pendiente de jugar).
+    const supPend = al.suplentes.find(x => !usados.has(x) && jug(x).p === jug(tid).p && pendiente(x));
+    if (supPend) { usados.add(supPend); filas.push({ jid: supPend, pts: null, pend: true, entraPor: tid }); continue; }
+    filas.push({ jid: tid, pts: 0, nojugo: true });
   }
   return { al, filas, total: r1(filas.reduce((t, f) => t + (f.pts || 0), 0)), jugados: filas.filter(f => f.pts != null).length };   // pendientes: su equipo no ha jugado, o no jugó y puede entrar un suplente que aún no ha jugado
 }
