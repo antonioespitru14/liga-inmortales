@@ -74,6 +74,17 @@ def main():
             enlaces[(l.get('alt'), v.get('alt'))] = a['href']
     por_slug = {}
     for jid, (nombre, club) in liga['jugadores'].items(): por_slug.setdefault((liga['slugs'].get(jid, jid.split('.')[0]), club), jid)
+    # FutbolFantasy a veces cambia el slug (p. ej. quita la letra acentuada inicial: «ngel-fortuno», «lex-baena»):
+    # si no cuadra, se busca por nombre entre los jugadores de esos dos clubes.
+    def por_nombre(slug, clubs):
+        s = re.sub(r'-\d+$', '', slug).strip('-'); toks = set(s.split('-'))
+        cand = [jid for jid, (nombre, club) in liga['jugadores'].items() if club in clubs and (
+            ff.norm(nombre).replace(' ', '-') == s or ff.norm(nombre).replace(' ', '-').endswith(s) and len(ff.norm(nombre)) - len(s) <= 2
+            or toks <= set(ff.norm(nombre).split()))]
+        if len(cand) == 1: return cand[0]
+        import difflib   # último recurso: el nombre más parecido (p. ej. «jeanul-belocian» = Jeanuël Belocian)
+        mejor = max(((difflib.SequenceMatcher(None, s, ff.norm(n).replace(' ', '-')).ratio(), jid) for jid, (n, c) in liga['jugadores'].items() if c in clubs), default=(0, None))
+        return mejor[1] if mejor[0] >= 0.85 else None
     stats, resultados, errores, provisionales = {}, {}, [], []
     for (l, v), url in enlaces.items():
         fp = inicio.get(l) or inicio.get(v)
@@ -85,7 +96,7 @@ def main():
         resultados[f'{l}-{v}'] = f'{gl}-{gv}'
         if fp and ahora - fp < datetime.timedelta(hours=5): provisionales.append(f'{l}-{v}')   # picas aún pueden cambiar
         for slug, st in jugadores.items():
-            jid = por_slug.get((slug, l)) or por_slug.get((slug, v))
+            jid = por_slug.get((slug, l)) or por_slug.get((slug, v)) or por_nombre(slug, (l, v))
             if jid: st.pop('eventos', None); stats[jid] = st
         time.sleep(1)
     salida_f = RAIZ / 'directo.json'
