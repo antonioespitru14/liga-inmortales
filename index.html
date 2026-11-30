@@ -959,7 +959,7 @@ function puntuarDirecto(eid, jor, jugados, definitivo) {
     const espera = al.suplentes.some(x => !usados.has(x) && jug(x).p === jug(tid).p && pendiente(x));
     filas.push({ jid: tid, pts: espera ? null : 0, nojugo: true, espera });
   }
-  return { al, filas, total: r1(filas.reduce((t, f) => t + (f.pts || 0), 0)), jugados: filas.filter(f => f.st && f.st.min > 0).length };
+  return { al, filas, total: r1(filas.reduce((t, f) => t + (f.pts || 0), 0)), jugados: filas.filter(f => f.pts != null).length };   // pendientes: su equipo no ha jugado, o no jugó y puede entrar un suplente que aún no ha jugado
 }
 // «Sab 28/11 21:00» (hora de España) -> milisegundos. Temporada 2026-27: de julio a diciembre es 2026.
 function fechaPartido(f) {
@@ -1003,7 +1003,7 @@ function vDirecto() {
       return h('div', { class: 'dteam' + (abierto ? ' abierto' : '') },
         h('button', { type: 'button', class: 'dhead', 'aria-expanded': abierto ? 'true' : 'false', onclick: () => { UI.dirAbierto = abierto ? null : p.id; render(); } },
           h('span', { class: 'pos' }, pos), h('span', { class: 'dot', style: 'background:' + p.color }), h('b', {}, p.nombre + (p.id === mio ? ' (tú)' : '')),
-          h('span', { class: 'jugaron', title: 'Jugadores de su once que ya han jugado' }, `${r.jugados}/11 jugados`), h('span', { class: 'total' }, r.total)),
+          h('span', { class: 'jugaron', title: 'Puestos del once ya cerrados: faltan los de equipos que no han jugado y los que aún puede cubrir un suplente' }, `${r.jugados}/11 jugados`), h('span', { class: 'total' }, r.total)),
         abierto ? h('div', { class: 'desglose', style: 'padding:4px 0 8px' }, [...r.filas].sort((a, b) => POS_ORDEN.indexOf(jug(a.entraPor || a.jid).p) - POS_ORDEN.indexOf(jug(b.entraPor || b.jid).p)).map(detalle),
           r.al.suplentes.length ? h('div', { class: 'sub', style: 'margin-top:6px' }, 'Suplentes: ' + r.al.suplentes.map(x => jug(x).n + (jor.stats[x] ? ` (${jor.stats[x].min ? puntosJugador(x, statsJornada(jor)[x]) + ' pts' : 'no jugó'})` : '')).join(', ')) : '') : '');
     })))];
