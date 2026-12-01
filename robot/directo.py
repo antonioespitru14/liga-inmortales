@@ -52,26 +52,41 @@ def main():
     forzar = os.environ.get('FORZAR') == '1'
     ajustes = firestore('liga/ajustes') or {}
     ahora = datetime.datetime.now(MADRID)
-    J = int(ajustes.get('jornadaAbierta') or liga['jornadaAbierta'])
-    # Si ya ha empezado una jornada posterior a la abierta (según el calendario), esa es la que está en juego.
-    empezadas = [m['j'] for m in liga['calendario'] if (fecha_partido(m['f']) or ahora + datetime.timedelta(days=1)) <= ahora]
+    abierta = int(ajustes.get('jornadaAbierta') or liga['jornadaAbierta'])
+    # Jornadas partidas: partidos «sueltos» que se juegan más de 5 días antes (o después) que el grueso de su jornada.
+    sueltos = set()
+    for j in {m['j'] for m in liga['calendario']}:
+        ps = sorted((fecha_partido(m['f']), i) for i, m in enumerate(liga['calendario']) if m['j'] == j and fecha_partido(m['f']))
+        grupos = []
+        for fp, i in ps:
+            if grupos and fp - grupos[-1][-1][0] <= datetime.timedelta(days=5): grupos[-1].append((fp, i))
+            else: grupos.append([(fp, i)])
+        if len(grupos) > 1:
+            principal = max(grupos, key=len)
+            sueltos |= {i for g in grupos if g is not principal for _, i in g}
+    J = abierta
+    # Si ya ha empezado una jornada posterior a la abierta (según el calendario), esa es la que está en juego
+    # (sin contar los partidos sueltos de una jornada partida, que van aparte en «otras»).
+    empezadas = [m['j'] for i, m in enumerate(liga['calendario']) if i not in sueltos and (fecha_partido(m['f']) or ahora + datetime.timedelta(days=1)) <= ahora]
     if empezadas: J = max(J, max(empezadas))
     if os.environ.get('JORNADA'): J = int(os.environ['JORNADA'])
-    partidos = [m for m in liga['calendario'] if m['j'] == J]
+    otras = sorted({m['j'] for i, m in enumerate(liga['calendario']) if i in sueltos and m['j'] > J and fecha_partido(m['f']) <= ahora})
     inicio = {}
-    for m in partidos:
-        fp = fecha_partido(m['f'])
-        for c in (m['l'], m['v']): inicio[c] = fp
-    # Sin partidos de la jornada empezados en las últimas 40 horas, no hay nada nuevo que leer.
-    if not forzar and partidos and not any(fp and ahora - datetime.timedelta(hours=40) <= fp <= ahora for fp in inicio.values()):
+    for m in liga['calendario']:
+        if m['j'] == J or m['j'] in otras:
+            fp = fecha_partido(m['f'])
+            for c in (m['l'], m['v']): inicio[(m['j'], c)] = fp
+    # Sin partidos (de la jornada o de una jornada partida) empezados en las últimas 40 horas, no hay nada nuevo que leer.
+    if not forzar and inicio and not any(fp and ahora - datetime.timedelta(hours=40) <= fp <= ahora for fp in inicio.values()):
         print(f'Jornada {J}: ningún partido reciente. Nada que hacer.'); sys.exit(3)
     # Fichas de los partidos de la jornada (FutbolFantasy): marcador, minutos, goles, picas... de cada jugador.
     cal = get(f'{FF}/laliga/calendario') or ''
     enlaces = {}
     for a in BeautifulSoup(cal, 'lxml').select('a.partido'):
         fa = a.select_one('.fase'); l = a.select_one('.local img'); v = a.select_one('.visitante img')
-        if fa and fa.get_text(strip=True) == f'Jornada {J}' and l and v and a.get('href'):
-            enlaces[(l.get('alt'), v.get('alt'))] = a['href']
+        mj = re.fullmatch(r'Jornada (\d+)', fa.get_text(strip=True)) if fa else None
+        if mj and (int(mj.group(1)) == J or int(mj.group(1)) in otras) and l and v and a.get('href'):
+            enlaces[(int(mj.group(1)), l.get('alt'), v.get('alt'))] = a['href']
     por_slug = {}
     for jid, (nombre, club) in liga['jugadores'].items(): por_slug.setdefault((liga['slugs'].get(jid, jid.split('.')[0]), club), jid)
     # FutbolFantasy a veces cambia el slug (p. ej. quita la letra acentuada inicial: «ngel-fortuno», «lex-baena»):
@@ -85,28 +100,36 @@ def main():
         import difflib   # último recurso: el nombre más parecido (p. ej. «jeanul-belocian» = Jeanuël Belocian)
         mejor = max(((difflib.SequenceMatcher(None, s, ff.norm(n).replace(' ', '-')).ratio(), jid) for jid, (n, c) in liga['jugadores'].items() if c in clubs), default=(0, None))
         return mejor[1] if mejor[0] >= 0.85 else None
-    stats, resultados, errores, provisionales = {}, {}, [], []
-    for (l, v), url in enlaces.items():
-        fp = inicio.get(l) or inicio.get(v)
-        if fp and fp > ahora: continue                      # aún no ha empezado
+    datos = {j: {'stats': {}, 'resultados': {}, 'errores': [], 'provisionales': []} for j in [J, *otras]}
+    for (j, l, v), url in enlaces.items():
+        fp = inicio.get((j, l)) or inicio.get((j, v))
+        if not fp or fp > ahora: continue                   # aún no ha empezado
+        d = datos[j]
         html = get(url)
-        if not html: errores.append(f'{l}-{v}'); continue
+        if not html: d['errores'].append(f'{l}-{v}'); continue
         jugadores, (gl, gv) = ff.partido(html)
         if gl is None: continue
-        resultados[f'{l}-{v}'] = f'{gl}-{gv}'
-        if fp and ahora - fp < datetime.timedelta(hours=5): provisionales.append(f'{l}-{v}')   # picas aún pueden cambiar
+        d['resultados'][f'{l}-{v}'] = f'{gl}-{gv}'
+        if ahora - fp < datetime.timedelta(hours=5): d['provisionales'].append(f'{l}-{v}')   # picas aún pueden cambiar
         for slug, st in jugadores.items():
             jid = por_slug.get((slug, l)) or por_slug.get((slug, v)) or por_nombre(slug, (l, v))
-            if jid: st.pop('eventos', None); stats[jid] = st
+            if jid: st.pop('eventos', None); d['stats'][jid] = st
         time.sleep(1)
+    stats, resultados, errores, provisionales = (datos[J][k] for k in ('stats', 'resultados', 'errores', 'provisionales'))
+    otras_d = {str(j): datos[j] for j in otras if datos[j]['resultados'] or datos[j]['errores']}
     salida_f = RAIZ / 'directo.json'
     previo = json.loads(salida_f.read_text()) if salida_f.exists() else {}
-    if previo.get('jornada') == J and previo.get('stats') == stats and previo.get('resultados') == resultados and previo.get('provisionales') == provisionales:
+    # Datos de jornadas partidas leídos antes y que esta vez no se han releído (siguen valiendo hasta que se juegue la jornada).
+    for k, v in (previo.get('otras') or {}).items():
+        if int(k) > J and k not in otras_d: otras_d[k] = v
+    if previo.get('jornada') == J and previo.get('stats') == stats and previo.get('resultados') == resultados and previo.get('provisionales') == provisionales and (previo.get('otras') or {}) == otras_d:
         print(f'Jornada {J}: sin cambios ({len(resultados)} partidos).'); return
     salida = {'jornada': J, 'actualizado': ahora.isoformat(timespec='minutes'), 'fuente': 'FutbolFantasy (fichas de partido, Biwenger Picas)',
               'resultados': resultados, 'provisionales': provisionales, 'stats': stats, 'errores': errores}
+    if otras_d: salida['otras'] = otras_d
     salida_f.write_text(json.dumps(salida, ensure_ascii=False, separators=(',', ':')))
     print(f'Jornada {J}: {len(resultados)} partidos {resultados}, {len(stats)} jugadores, errores {errores}')
+    for k, v in otras_d.items(): print(f'  Jornada partida {k}: {v["resultados"]}, {len(v["stats"])} jugadores, errores {v["errores"]}')
 
 if __name__ == '__main__':
     main()
