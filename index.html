@@ -605,28 +605,27 @@ function limpiarBorrador(B, eid, j) {
 // Fichaje rápido desde el editor de alineación (solo administradores): «x por y» con y = el jugador tocado.
 function panelFichaRapida(eid, j, sale) {
   const ocupados = new Set(jornadasDesde(j).flatMap(n => participantes().flatMap(p => plantillaEn(p.id, n))));
-  const libres = Object.keys(JUG).filter(id => !ocupados.has(id));
+  const propios = new Set(plantillaEn(eid, j));
+  // Sin búsqueda salen los libres; buscando, también los de otros equipos (piden confirmación).
+  const libres = Object.keys(JUG).filter(id => !propios.has(id));
   const res = h('div', { id: 'fichaResultados', class: 'resbusca', style: 'max-height:320px;overflow-y:auto;max-width:none' });
   const pintar = q => {
     q = norm(q.trim());
-    const ids = libres.filter(id => q ? norm(jug(id).n + ' ' + jug(id).c).includes(q) : jug(id).p === jug(sale).p)
-      .sort((a, b) => (jug(a).p === jug(sale).p ? 0 : 1) - (jug(b).p === jug(sale).p ? 0 : 1) || jug(a).n.localeCompare(jug(b).n)).slice(0, 40);
-    res.replaceChildren(...(ids.length ? ids.map(x => h('div', { class: 'rb' }, h('span', { class: 'pchip' }, jug(x).p), h('div', { style: 'min-width:0' }, h('div', {}, jug(x).n), h('div', { class: 'sub' }, jug(x).c + ' · libre')),
-      h('button', { type: 'button', class: 'chipbtn', onclick: () => fichaRapida(eid, j, sale, x) }, 'Fichar'))) : [h('div', { class: 'sub', style: 'padding:6px 0' }, q ? 'Ningún jugador libre con ese nombre.' : 'Escribe un nombre para buscar.')]));
+    const ids = libres.filter(id => q ? norm(jug(id).n + ' ' + jug(id).c).includes(q) : jug(id).p === jug(sale).p && !ocupados.has(id))
+      .sort((a, b) => (ocupados.has(a) ? 1 : 0) - (ocupados.has(b) ? 1 : 0) || (jug(a).p === jug(sale).p ? 0 : 1) - (jug(b).p === jug(sale).p ? 0 : 1) || jug(a).n.localeCompare(jug(b).n)).slice(0, 40);
+    res.replaceChildren(...(ids.length ? ids.map(x => h('div', { class: 'rb' }, h('span', { class: 'pchip' }, jug(x).p), h('div', { style: 'min-width:0' }, h('div', {}, jug(x).n), h('div', { class: 'sub' }, jug(x).c + ' · ' + (dueñoDe(x, j) ? 'lo tiene ' + dueñoDe(x, j).nombre : 'libre'))),
+      h('button', { type: 'button', class: 'chipbtn', onclick: () => fichaRapida(eid, j, sale, x) }, 'Fichar'))) : [h('div', { class: 'sub', style: 'padding:6px 0' }, q ? 'Ningún jugador con ese nombre.' : 'Escribe un nombre para buscar.')]));
   };
   const inp = h('input', { type: 'text', id: 'fichaBusca', placeholder: 'Busca al jugador que fichas (nombre o club)', autocomplete: 'off', value: UI.fichaQ || '', oninput: e => { UI.fichaQ = e.target.value; pintar(e.target.value); } });
   pintar(UI.fichaQ || '');
   return h('div', { class: 'panel admin', id: 'fichaRapida', style: 'padding:12px' },
     h('div', { class: 'row between' }, h('h3', {}, 'Fichar por ' + jug(sale).n), h('button', { type: 'button', class: 'ghost', onclick: () => { UI.fichaPor = null; render(); } }, 'Cerrar')),
-    h('p', { class: 'sub', style: 'margin:4px 0 8px' }, `${part(eid).nombre} suelta a ${jug(sale).n} (${jug(sale).p}, ${jug(sale).c}) y el fichado ocupa su sitio desde la jornada ${j}. Se apunta solo en Movimientos. Sin búsqueda salen los libres de su misma posición.`),
+    h('p', { class: 'sub', style: 'margin:4px 0 8px' }, `${part(eid).nombre} suelta a ${jug(sale).n} (${jug(sale).p}, ${jug(sale).c}) y el fichado ocupa su sitio desde la jornada ${j}. Se apunta solo en Movimientos. Sin búsqueda salen los libres de su misma posición; buscando por nombre también salen los de otros equipos (te pedirá confirmación).`),
     inp, res);
 }
 async function fichaRapida(eid, j, sale, entra) {
-  const err = validarFichaje(eid, entra, sale, j);
-  if (err) { toast(err); return; }
-  const m = { equipo: eid, tipo: 'fichaje', desdeJornada: j, sale, entra, nota: 'desde la alineación', creado: new Date().toISOString(), autor: S.yo };
   // El borrador se actualiza solo (limpiarBorrador) en cuanto llega el movimiento: el fichado ocupa el sitio del que sale.
-  if (await guardar(() => S.db.doc('movimientos/m' + Date.now().toString(36)).set(m), `${part(eid).nombre} ficha a ${jug(entra).n} por ${jug(sale).n}`)) { UI.fichaPor = null; render(); }
+  if (await registrarFichaje(eid, j, sale, entra, 'desde la alineación')) { UI.fichaPor = null; render(); }
 }
 // adelanto = true: alineación de los partidos sueltos de una jornada partida que aún no está abierta (solo sus jugadores).
 function editorAlineacion(eid, ab, comoMod = false, adelanto = false) {
@@ -764,10 +763,10 @@ function vMovimientos() {
     !lista.length ? h('div', { class: 'empty' }, 'Aún no hay movimientos.') : !UI.histMov ? '' : h('div', { style: 'margin-top:6px' }, lista.map(m => { const p = part(m.equipo);
       return h('div', { class: 'mov' },
         h('span', { class: 'jbox' }, 'Desde J' + m.desdeJornada),
-        h('div', {}, h('div', {}, h('span', { class: 'dot', style: 'background:' + p.color }), h('b', {}, p.nombre), ' · fichaje'),
-          h('div', {}, h('span', { class: 'in' }, '↑ ' + jug(m.entra).n), h('span', { class: 'muted' }, ` (${jug(m.entra).p}, ${jug(m.entra).c})`), ' por ', h('span', { class: 'out' }, '↓ ' + jug(m.sale).n), h('span', { class: 'muted' }, ` (${jug(m.sale).p}, ${jug(m.sale).c})`)),
+        h('div', {}, h('div', {}, h('span', { class: 'dot', style: 'background:' + p.color }), h('b', {}, p.nombre), m.tipo === 'venta' ? ' · pierde un jugador' : ' · fichaje' + (m.de ? ' (era de ' + part(m.de).nombre + ')' : '')),
+          m.tipo === 'venta' ? h('div', {}, h('span', { class: 'out' }, '↓ ' + jug(m.sale).n), h('span', { class: 'muted' }, ` (${jug(m.sale).p}, ${jug(m.sale).c}) se va a ${part(m.a).nombre}`)) : h('div', {}, h('span', { class: 'in' }, '↑ ' + jug(m.entra).n), h('span', { class: 'muted' }, ` (${jug(m.entra).p}, ${jug(m.entra).c})`), ' por ', h('span', { class: 'out' }, '↓ ' + jug(m.sale).n), h('span', { class: 'muted' }, ` (${jug(m.sale).p}, ${jug(m.sale).c})`)),
           h('div', { class: 'sub' }, [fmtFecha(m.creado), m.nota, m.autor ? 'anotado por ' + nombreDe(m.autor) : ''].filter(Boolean).join(' · '))),
-        S.admin && m._id && S.movsDb.includes(m) ? h('button', { class: 'danger', onclick: e => confirmar(e.currentTarget, () => borrarMovimiento(m)) }, 'Deshacer') : h('span'));
+        S.admin && m._id && S.movsDb.includes(m) && m.tipo !== 'venta' ? h('button', { class: 'danger', onclick: e => confirmar(e.currentTarget, () => borrarMovimiento(m)) }, 'Deshacer') : h('span'));
     })))];
   const libresAhora = Object.keys(JUG).filter(id => !dueñoDe(id, ab)).sort((a, b) => POS_ORDEN.indexOf(jug(a).p) - POS_ORDEN.indexOf(jug(b).p) || jug(a).n.localeCompare(jug(b).n));
   const busca = h('input', { type: 'text', id: 'buscaLibre', placeholder: 'Buscar jugador o club', oninput: e => { const q = norm(e.target.value); document.querySelectorAll('#tablaLibres tbody tr').forEach(tr => tr.hidden = q && !norm(tr.textContent).includes(q)); } });
@@ -796,12 +795,12 @@ function vMovimientos() {
     const nLibres = todos.filter(id => !estado(id)).length;
     selEntra.replaceChildren(h('option', { value: '' }, todos.length ? `Elige a quién ficha (${todos.length} ${todos.length === 1 ? 'jugador' : 'jugadores'}, ${nLibres} ${nLibres === 1 ? 'libre' : 'libres'})` : 'Ningún jugador con ese nombre'),
       ...POS_ORDEN.map(pos => { const ids = todos.filter(x => jug(x).p === pos); return ids.length ? h('optgroup', { label: pos }, ids.map(x => { const d = estado(x);
-        return h('option', { value: x, disabled: !!d, selected: x === previo }, `${d ? '✗' : '✓'} ${jug(x).n} (${jug(x).c}) · ${d ? 'lo tiene ' + d.nombre : 'LIBRE'}`); })) : ''; }));
+        return h('option', { value: x, disabled: d?.id === selPart.value, selected: x === previo }, `${d ? '✗' : '✓'} ${jug(x).n} (${jug(x).c}) · ${d ? 'lo tiene ' + d.nombre : 'LIBRE'}`); })) : ''; }));
     if (todos.length === 1 && !estado(todos[0])) selEntra.value = todos[0];
     // Resultados visibles bajo el buscador: estado de cada jugador y, si está libre, se elige con un toque.
     resultados.replaceChildren(...(q ? todos.slice(0, 8).map(x => { const d = estado(x);
       return h('div', { class: 'rb' + (selEntra.value === x ? ' sel' : '') }, h('span', { class: 'pchip' }, jug(x).p), h('div', { style: 'min-width:0' }, h('div', {}, jug(x).n), h('div', { class: 'sub' }, jug(x).c)),
-        d ? h('span', { class: 'tag' }, 'Lo tiene ' + d.nombre) : h('button', { type: 'button', class: 'chipbtn', onclick: () => { selEntra.value = x; rellenarEntra(); } }, selEntra.value === x ? '✓ Elegido' : 'Libre · elegir')); })
+        d?.id === selPart.value ? h('span', { class: 'tag' }, 'Ya es suyo') : h('button', { type: 'button', class: 'chipbtn', onclick: () => { selEntra.value = x; rellenarEntra(); } }, selEntra.value === x ? '✓ Elegido' : d ? 'Lo tiene ' + d.nombre + ' · elegir' : 'Libre · elegir')); })
       .concat(todos.length > 8 ? [h('div', { class: 'sub' }, `y ${todos.length - 8} más: afina la búsqueda`)] : []) : []));
   }
   selEntra.addEventListener('change', rellenarEntra);
@@ -810,7 +809,7 @@ function vMovimientos() {
   queueMicrotask(rellenar);
   out.push(h('form', { class: 'panel admin', onsubmit: e => { e.preventDefault(); crearMovimiento(); } },
     h('h3', {}, 'Registrar un fichaje'),
-    h('p', { class: 'sub', style: 'margin:4px 0 12px' }, 'Fichaje «x por y»: x tiene que estar libre (no lo tiene ningún equipo) e y pasa a estar libre. Cuenta desde la jornada indicada; x ocupa el sitio de y en la alineación. Si el jugador que buscas no aparece, pídeme que lo añada a la lista.'),
+    h('p', { class: 'sub', style: 'margin:4px 0 12px' }, 'Fichaje «x por y»: y pasa a estar libre. Si x lo tiene otro equipo, te pedirá confirmación y ese equipo lo pierde. Cuenta desde la jornada indicada; x ocupa el sitio de y en la alineación. Si el jugador que buscas no aparece, pídeme que lo añada a la lista.'),
     h('div', { class: 'row', style: 'align-items:end' }, h('label', { class: 'f' }, 'Equipo que lo hace', selPart), h('label', { class: 'f' }, 'Desde jornada', inDesde)),
     h('div', { class: 'row', style: 'align-items:end;margin-top:10px' }, h('div', { class: 'f', style: 'display:grid;gap:6px' }, h('label', { class: 'f' }, 'Buscar jugador', inBusca), resultados), h('label', { class: 'f' }, 'Ficha a (x) · ✓ libre, ✗ lo tiene otro equipo', selEntra), h('label', { class: 'f' }, 'Por (y, se suelta)', selSale), h('label', { class: 'f' }, 'Nota', inNota),
       h('button', { type: 'submit', id: 'btnMov' }, 'Registrar fichaje'))));
@@ -975,24 +974,35 @@ function libreDesde(jid, desde) { return jornadasDesde(desde).every(n => !dueño
 function validarFichaje(eid, entra, sale, desde) {
   if (!entra || !sale) return 'Un fichaje es «x por y»: elige a quién fichas y a quién sueltas.';
   if (!plantillaEn(eid, desde).includes(sale)) return `${jug(sale).n} no está en la plantilla de ${part(eid).nombre} en la jornada ${desde}.`;
-  for (const n of jornadasDesde(desde)) { const d = dueñoDe(entra, n); if (d) return `${jug(entra).n} no está libre: lo tiene ${d.nombre} en la jornada ${n}.`; }
+  if (plantillaEn(eid, desde).includes(entra)) return `${jug(entra).n} ya es de ${part(eid).nombre}.`;
+  for (const n of jornadasDesde(desde)) { const d = dueñoDe(entra, n); if (d && d.id !== eid && n > desde) return `${jug(entra).n} lo tiene ${d.nombre} a partir de la jornada ${n}: deshaz antes ese movimiento.`; }
   return null;
+}
+// Fichaje de un jugador que tiene otro equipo: se pide confirmación y ese equipo lo pierde (queda apuntado como «venta» en Movimientos).
+async function registrarFichaje(eid, desde, sale, entra, nota) {
+  const err = validarFichaje(eid, entra, sale, desde);
+  if (err) { toast(err); return false; }
+  const otro = dueñoDe(entra, desde);
+  if (otro && !confirm(`${jug(entra).n} lo tiene ${otro.nombre}.\n\nSi continúas, ${part(eid).nombre} lo ficha por ${jug(sale).n} desde la jornada ${desde} y ${otro.nombre} lo pierde (se quedará con un hueco en su plantilla).\n\n¿Deseas continuar?`)) return false;
+  const creado = new Date().toISOString(), id = 'm' + Date.now().toString(36);
+  const m = { equipo: eid, tipo: 'fichaje', desdeJornada: desde, sale, entra, nota, creado, autor: S.yo, ...(otro ? { de: otro.id, ligado: id + 'v' } : {}) };
+  const v = otro ? { equipo: otro.id, tipo: 'venta', desdeJornada: desde, sale: entra, entra: null, a: eid, nota: 'se lo lleva ' + part(eid).nombre, creado, autor: S.yo, ligado: id } : null;
+  return guardar(async () => { if (v) await S.db.doc('movimientos/' + id + 'v').set(v); await S.db.doc('movimientos/' + id).set(m); },
+    otro ? `${part(eid).nombre} ficha a ${jug(entra).n} (era de ${otro.nombre}) por ${jug(sale).n}` : `${part(eid).nombre} ficha a ${jug(entra).n} por ${jug(sale).n}`);
 }
 function crearMovimiento() {
   const sale = $('#movSale').value, entra = $('#movEntra').value;
   const eid = $('#movPart').value, desde = Math.max(1, Number($('#movDesde').value) || 1);
-  const err = validarFichaje(eid, entra, sale, desde);
-  if (err) { toast(err); return; }
-  const m = { equipo: eid, tipo: 'fichaje', desdeJornada: desde, sale, entra, nota: $('#movNota').value.trim().slice(0, 80), creado: new Date().toISOString(), autor: S.yo };
-  guardar(() => S.db.doc('movimientos/m' + Date.now().toString(36)).set(m), `${part(eid).nombre} ficha a ${jug(entra).n} por ${jug(sale).n}`);
+  registrarFichaje(eid, desde, sale, entra, $('#movNota').value.trim().slice(0, 80));
 }
 function borrarMovimiento(m) {
-  const antes = S.movsDb; S.movsDb = S.movsDb.filter(x => x !== m);
+  const par = m.ligado ? S.movsDb.find(x => x._id === m.ligado) : null;
+  const antes = S.movsDb; S.movsDb = S.movsDb.filter(x => x !== m && x !== par);
   let choque = null;
   for (const n of jornadasDesde(m.desdeJornada)) { const ds = participantes().filter(p => plantillaEn(p.id, n).includes(m.sale)); if (ds.length > 1) { choque = `No se puede deshacer: ${jug(m.sale).n} ya lo ha fichado otro equipo después.`; break; } }
   S.movsDb = antes;
   if (choque) { toast(choque); return; }
-  guardar(() => S.db.doc('movimientos/' + m._id).delete(), 'Fichaje deshecho'); }
+  guardar(async () => { await S.db.doc('movimientos/' + m._id).delete(); if (par) await S.db.doc('movimientos/' + par._id).delete(); }, par ? `Fichaje deshecho: ${jug(m.entra).n} vuelve a ${part(par.equipo).nombre}` : 'Fichaje deshecho'); }
 
 /* ---------- Nombres de usuarios ---------- */
 function nombreDe(uid) { return uid === S.yo ? 'ti' : (S.nombres[uid] || 'otro participante'); }
