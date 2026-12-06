@@ -274,7 +274,9 @@ const extrasCfg = () => (S.ajustes?.reglasVersion === D.reglasVersion && S.ajust
 const jornadaAbierta = () => S.ajustes?.jornadaAbierta || D.jornadaAbierta;
 const participantes = () => D.participantes.map(p => ({ ...p, nombre: S.ajustes?.nombres?.[p.id] || p.nombre }));
 const part = id => participantes().find(p => p.id === id) || { id, nombre: id, color: '#888' };
-const movimientos = () => [...D.movimientos, ...S.movsDb];
+// Fichajes de moderadores (no administradores): van en correcciones/movimientos.items, que los moderadores pueden escribir.
+const movsMod = () => Object.entries(S.correcciones?.movimientos?.items || {}).map(([id, m]) => ({ ...m, _id: id, _mod: true }));
+const movimientos = () => [...D.movimientos, ...S.movsDb, ...movsMod()].filter(m => !S._sinMovs?.has(m._id));
 
 function plantillaEn(eid, jornada) {
   let pl = [...(D.plantillas[eid] || [])];
@@ -647,7 +649,7 @@ function editorAlineacion(eid, ab, comoMod = false, adelanto = false) {
   const okSup = B.suplentes.length <= N_SUPLENTES;
   const capFijo = B.capitan && fijo(B.capitan);
   const selCap = h('select', { id: 'selCapitan', disabled: !!capFijo, title: capFijo ? 'Su partido ya ha empezado: el capitán no se puede cambiar' : '', onchange: e => { B.capitan = e.target.value || null; render(); } }, h('option', { value: '' }, 'Sin capitán'), B.titulares.filter(x => !fijo(x) || x === B.capitan).map(x => h('option', { value: x, selected: x === B.capitan }, jug(x).n)));
-  const puedeFichar = !!(S.admin && S.db);
+  const puedeFichar = !!(esModerador() && S.db);
   const abrirFicha = jid => { UI.fichaPor = { eid, j: ab, sale: jid }; UI.fichaQ = ''; render(); setTimeout(() => { const el = $('#fichaBusca'); if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }, 30); };
   const marcar = (id, rol) => {
     if (fijo(id)) { toast(`El partido de ${jug(id).c} de la jornada ${ab} ya ha empezado: ${jug(id).n} no se puede cambiar.`); return; }
@@ -766,7 +768,7 @@ function vMovimientos() {
         h('div', {}, h('div', {}, h('span', { class: 'dot', style: 'background:' + p.color }), h('b', {}, p.nombre), m.tipo === 'venta' ? ' · pierde un jugador' : ' · fichaje' + (m.de ? ' (era de ' + part(m.de).nombre + ')' : '')),
           m.tipo === 'venta' ? h('div', {}, h('span', { class: 'out' }, '↓ ' + jug(m.sale).n), h('span', { class: 'muted' }, ` (${jug(m.sale).p}, ${jug(m.sale).c}) se va a ${part(m.a).nombre}`)) : h('div', {}, h('span', { class: 'in' }, '↑ ' + jug(m.entra).n), h('span', { class: 'muted' }, ` (${jug(m.entra).p}, ${jug(m.entra).c})`), ' por ', h('span', { class: 'out' }, '↓ ' + jug(m.sale).n), h('span', { class: 'muted' }, ` (${jug(m.sale).p}, ${jug(m.sale).c})`)),
           h('div', { class: 'sub' }, [fmtFecha(m.creado), m.nota, m.autor ? 'anotado por ' + nombreDe(m.autor) : ''].filter(Boolean).join(' · '))),
-        S.admin && m._id && S.movsDb.includes(m) && m.tipo !== 'venta' ? h('button', { class: 'danger', onclick: e => confirmar(e.currentTarget, () => borrarMovimiento(m)) }, 'Deshacer') : h('span'));
+        m._id && m.tipo !== 'venta' && ((S.admin && !m._mod && S.movsDb.some(x => x._id === m._id)) || (esModerador() && m._mod)) ? h('button', { class: 'danger', onclick: e => confirmar(e.currentTarget, () => borrarMovimiento(m)) }, 'Deshacer') : h('span'));
     })))];
   const libresAhora = Object.keys(JUG).filter(id => !dueñoDe(id, ab)).sort((a, b) => POS_ORDEN.indexOf(jug(a).p) - POS_ORDEN.indexOf(jug(b).p) || jug(a).n.localeCompare(jug(b).n));
   const busca = h('input', { type: 'text', id: 'buscaLibre', placeholder: 'Buscar jugador o club', oninput: e => { const q = norm(e.target.value); document.querySelectorAll('#tablaLibres tbody tr').forEach(tr => tr.hidden = q && !norm(tr.textContent).includes(q)); } });
@@ -774,7 +776,7 @@ function vMovimientos() {
     h('div', { style: 'margin-top:8px' }, busca),
     h('div', { class: 'scroll', style: 'margin-top:8px;max-height:360px;overflow-y:auto' }, h('table', { id: 'tablaLibres' }, h('thead', {}, h('tr', {}, h('th', {}, 'Pos'), h('th', {}, 'Jugador'), h('th', {}, 'Club'))),
       h('tbody', {}, libresAhora.map(id => h('tr', {}, h('td', {}, h('span', { class: 'pchip' }, jug(id).p)), h('td', {}, jug(id).n), h('td', {}, jug(id).c))))))));
-  if (!S.admin) { out.push(h('p', { class: 'sub' }, 'Solo el administrador de la liga puede registrar fichajes.')); return out; }
+  if (!esModerador()) { out.push(h('p', { class: 'sub' }, 'Solo el administrador y los moderadores pueden registrar fichajes.')); return out; }
   const selPart = h('select', { id: 'movPart' }, ps.map(p => h('option', { value: p.id }, p.nombre)));
   const inDesde = h('input', { type: 'number', id: 'movDesde', min: 1, value: ab });
   const selSale = h('select', { id: 'movSale' }), selEntra = h('select', { id: 'movEntra' });
@@ -987,7 +989,9 @@ async function registrarFichaje(eid, desde, sale, entra, nota) {
   const creado = new Date().toISOString(), id = 'm' + Date.now().toString(36);
   const m = { equipo: eid, tipo: 'fichaje', desdeJornada: desde, sale, entra, nota, creado, autor: S.yo, ...(otro ? { de: otro.id, ligado: id + 'v' } : {}) };
   const v = otro ? { equipo: otro.id, tipo: 'venta', desdeJornada: desde, sale: entra, entra: null, a: eid, nota: 'se lo lleva ' + part(eid).nombre, creado, autor: S.yo, ligado: id } : null;
-  return guardar(async () => { if (v) await S.db.doc('movimientos/' + id + 'v').set(v); await S.db.doc('movimientos/' + id).set(m); },
+  const escribir = S.admin ? async () => { if (v) await S.db.doc('movimientos/' + id + 'v').set(v); await S.db.doc('movimientos/' + id).set(m); }
+    : () => S.db.doc('correcciones/movimientos').set({ items: { ...(S.correcciones.movimientos?.items || {}), [id]: m, ...(v ? { [id + 'v']: v } : {}) } });
+  return guardar(escribir,
     otro ? `${part(eid).nombre} ficha a ${jug(entra).n} (era de ${otro.nombre}) por ${jug(sale).n}` : `${part(eid).nombre} ficha a ${jug(entra).n} por ${jug(sale).n}`);
 }
 function crearMovimiento() {
@@ -996,19 +1000,21 @@ function crearMovimiento() {
   registrarFichaje(eid, desde, sale, entra, $('#movNota').value.trim().slice(0, 80));
 }
 function borrarMovimiento(m) {
-  const par = m.ligado ? S.movsDb.find(x => x._id === m.ligado) : null;
-  const antes = S.movsDb; S.movsDb = S.movsDb.filter(x => x !== m && x !== par);
+  const par = m.ligado ? movimientos().find(x => x._id === m.ligado) : null;
+  S._sinMovs = new Set([m._id, par?._id].filter(Boolean));
   let choque = null;
   for (const n of jornadasDesde(m.desdeJornada)) { const ds = participantes().filter(p => plantillaEn(p.id, n).includes(m.sale)); if (ds.length > 1) { choque = `No se puede deshacer: ${jug(m.sale).n} ya lo ha fichado otro equipo después.`; break; } }
-  S.movsDb = antes;
+  S._sinMovs = null;
   if (choque) { toast(choque); return; }
-  guardar(async () => { await S.db.doc('movimientos/' + m._id).delete(); if (par) await S.db.doc('movimientos/' + par._id).delete(); }, par ? `Fichaje deshecho: ${jug(m.entra).n} vuelve a ${part(par.equipo).nombre}` : 'Fichaje deshecho'); }
+  const fin = par ? `Fichaje deshecho: ${jug(m.entra).n} vuelve a ${part(par.equipo).nombre}` : 'Fichaje deshecho';
+  if (m._mod) { const items = { ...(S.correcciones.movimientos?.items || {}) }; delete items[m._id]; if (par) delete items[par._id]; return guardar(() => S.db.doc('correcciones/movimientos').set({ items }), fin); }
+  guardar(async () => { await S.db.doc('movimientos/' + m._id).delete(); if (par) await S.db.doc('movimientos/' + par._id).delete(); }, fin); }
 
 /* ---------- Nombres de usuarios ---------- */
 function nombreDe(uid) { return uid === S.yo ? 'ti' : (S.nombres[uid] || 'otro participante'); }
 async function cargarNombres() {
   if (!S.user) return;
-  const ids = [...new Set([...S.alineaciones.map(a => a._id), ...S.movsDb.map(m => m.autor), ...(S.ajustes?.moderadores || []), ...(window.LIGA_WEB?.propietario?.admins || []), ...Object.values(S.correcciones).flatMap(c => Object.values(c.jugadores || {}).map(x => x.autor)), ...Object.values(S.correcciones.alineaciones?.equipos || {}).flatMap(e => Object.values(e).map(x => x.autor))].filter(Boolean))].filter(id => !(id in S.nombres));
+  const ids = [...new Set([...S.alineaciones.map(a => a._id), ...movimientos().map(m => m.autor), ...(S.ajustes?.moderadores || []), ...(window.LIGA_WEB?.propietario?.admins || []), ...Object.values(S.correcciones).flatMap(c => Object.values(c.jugadores || {}).map(x => x.autor)), ...Object.values(S.correcciones.alineaciones?.equipos || {}).flatMap(e => Object.values(e).map(x => x.autor))].filter(Boolean))].filter(id => !(id in S.nombres));
   if (!ids.length) return;
   try { const ps = await S.user.profiles(ids); for (const id of ids) S.nombres[id] = ps?.[id]?.name || ''; render(); } catch {}
 }
