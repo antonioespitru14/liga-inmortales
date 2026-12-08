@@ -88,7 +88,7 @@ def partido(html):
             gp = sum(1 for e in ev if re.search(r'penalti', e, re.I) and re.search(r'gol', e, re.I))
             n = len(td.select('img.pica')); tp = td.get_text(strip=True)
             out[slug] = {'min': int(mm.group(1)) if mm else 0, 'g': sum(1 for e in ev if e == 'Gol'), 'gp': gp,
-                         'pf': sum(1 for e in ev if re.search(r'penalti fallado', e, re.I)), 'a': sum(1 for e in ev if e == 'Asistencia'),
+                         'pf': sum(1 for e in ev if re.search(r'penalti fallado', e, re.I)), 'a': sum(1 for e in ev if e == 'Asistencia'), 'pp': sum(1 for e in ev if re.search(r'propia', e, re.I)),
                          'tr': sum(1 for e in ev if re.search(r'roja|expuls|doble amarilla', e, re.I)),
                          'res': None if gf is None else ('G' if gf > ge else 'P' if gf < ge else 'E'), 'ge': ge or 0,
                          'gec': int(enc.group(1)) if enc else 0, 'picas': n if n else (tp or '-'), 'eventos': ev}

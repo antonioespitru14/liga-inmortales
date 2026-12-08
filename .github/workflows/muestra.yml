@@ -1,0 +1,19 @@
+name: Muestra temporal
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/muestra.yml']
+permissions:
+  contents: write
+jobs:
+  m:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          mkdir out && cd out
+          for u in 22557-levante-racing 22559-betis-rayo 22558-malaga-athletic 22555-elche-atletico 22560-real-madrid-alaves 22589-valencia-osasuna 22554-deportivo-barcelona 22553-celta-villarreal 22588-real-sociedad-sevilla 22556-espanyol-getafe; do
+            curl -sL -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36" "https://www.futbolfantasy.com/partidos/$u" -o "$u.html"; sleep 1
+          done
+          ls -la
+          git init -q && git checkout -q -b muestras-ff && git add . && git -c user.name=r -c user.email=r@r commit -qm m
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" muestras-ff
