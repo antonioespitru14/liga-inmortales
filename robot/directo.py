@@ -52,7 +52,10 @@ def main():
     forzar = os.environ.get('FORZAR') == '1'
     ajustes = firestore('liga/ajustes') or {}
     ahora = datetime.datetime.now(MADRID)
-    abierta = int(ajustes.get('jornadaAbierta') or liga['jornadaAbierta'])
+    cerr_f = RAIZ / 'cerradas.json'
+    cerradas = json.loads(cerr_f.read_text()) if cerr_f.exists() else {}
+    # Jornada abierta: la mayor entre la de los ajustes, la de la web y la siguiente a la última cerrada por el robot.
+    abierta = max(int(ajustes.get('jornadaAbierta') or 0), int(liga['jornadaAbierta']), *(int(k) + 1 for k in cerradas))
     # Jornadas partidas: partidos «sueltos» que se juegan más de 5 días antes (o después) que el grueso de su jornada.
     sueltos = set()
     for j in {m['j'] for m in liga['calendario']}:
@@ -117,8 +120,21 @@ def main():
         time.sleep(1)
     stats, resultados, errores, provisionales = (datos[J][k] for k in ('stats', 'resultados', 'errores', 'provisionales'))
     otras_d = {str(j): datos[j] for j in otras if datos[j]['resultados'] or datos[j]['errores']}
+    # Cierre automático: 30 h después de empezar el último partido de la jornada (las picas ya no cambian),
+    # la jornada pasa a cerradas.json y la web la suma a la clasificación (con los extras del podio).
+    ultimo = max((fp for (j, _), fp in inicio.items() if j == J and fp), default=None)
+    if ultimo and ahora - ultimo >= datetime.timedelta(hours=30) and str(J) not in cerradas and J >= int(liga['jornadaAbierta']) and resultados:
+        cerradas[str(J)] = {'fuente': 'FutbolFantasy (fichas de partido, Biwenger Picas)', 'cerrada': ahora.isoformat(timespec='minutes'), 'resultados': resultados, 'stats': stats}
+        cerr_f.write_text(json.dumps(cerradas, ensure_ascii=False, separators=(',', ':')))
+        print(f'Jornada {J} cerrada: pasa a la clasificación.')
     salida_f = RAIZ / 'directo.json'
     previo = json.loads(salida_f.read_text()) if salida_f.exists() else {}
+    # Si ya ha empezado la jornada siguiente antes de cerrar la anterior, se cierra con los últimos datos leídos.
+    pj = previo.get('jornada')
+    if pj and pj < J and str(pj) not in cerradas and pj >= int(liga['jornadaAbierta']) and previo.get('resultados'):
+        cerradas[str(pj)] = {'fuente': previo.get('fuente'), 'cerrada': ahora.isoformat(timespec='minutes'), 'resultados': previo['resultados'], 'stats': previo['stats']}
+        cerr_f.write_text(json.dumps(cerradas, ensure_ascii=False, separators=(',', ':')))
+        print(f'Jornada {pj} cerrada (empezó la {J}): pasa a la clasificación.')
     # Datos de jornadas partidas leídos antes y que esta vez no se han releído (siguen valiendo hasta que se juegue la jornada).
     for k, v in (previo.get('otras') or {}).items():
         if int(k) > J and k not in otras_d: otras_d[k] = v

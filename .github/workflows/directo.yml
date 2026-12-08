@@ -43,7 +43,7 @@ jobs:
             git pull -q --rebase || true
             set +e; python robot/directo.py; rc=$?; set -e
             if [ "$rc" = 3 ]; then exit 0; fi
-            for f in directo.json robot/slugs.json; do [ -f "$f" ] && git add "$f"; done
+            for f in directo.json cerradas.json robot/slugs.json; do [ -f "$f" ] && git add "$f"; done
             if ! git diff --cached --quiet; then
               git commit -qm "Puntos en directo"
               for k in 1 2 3 4; do git pull -q --rebase && git push -q && break; sleep $((k*5)); done
