@@ -319,19 +319,20 @@ function ultimaEntrada(eid, kMin, kMax, conAdelanto = false) {
   return al;
 }
 // Aplica los fichajes a una alineación guardada. «fijos»: jugadores cuyo partido ya empezó (jornada partida): no se tocan.
-function procesarAlineacion(eid, jornada, al, fijos = new Set()) {
-  const pl = plantillaEn(eid, jornada);
+function procesarAlineacion(eid, jornada, al, fijos = new Set(), completar = true) {
+  const pl = plantillaEn(eid, jornada), libres = new Set(al.libres || []);
   // Fichaje «x por y»: el fichado ocupa el sitio del que se suelta; luego se quita a quien ya no está en la plantilla.
   let tit = [...al.titulares], sup = [...(al.suplentes || [])];
   for (const m of movimientos().filter(m => m.equipo === eid && m.desdeJornada <= jornada).sort((a, b) => a.desdeJornada - b.desdeJornada || (a.creado || '').localeCompare(b.creado || ''))) {
-    if (!m.sale || !m.entra || fijos.has(m.sale) || tit.includes(m.entra) || sup.includes(m.entra)) continue;
+    if (!m.sale || !m.entra || fijos.has(m.sale) || libres.has(m.sale) || tit.includes(m.entra) || sup.includes(m.entra)) continue;
     tit = tit.map(x => x === m.sale ? m.entra : x); sup = sup.map(x => x === m.sale ? m.entra : x);
   }
-  const vale = x => pl.includes(x) || fijos.has(x);
+  // «libres»: jugadores que un moderador puso a mano en una jornada partida aunque el equipo ya no los tenga.
+  const vale = x => pl.includes(x) || fijos.has(x) || libres.has(x);
   tit = tit.filter(vale); sup = sup.filter(vale);
   // No hay «fuera de la convocatoria»: quien no es titular es suplente (los que falten, al final del banquillo).
-  for (const x of pl) if (!tit.includes(x) && !sup.includes(x)) sup.push(x);
-  return { formacion: formacionDe(tit), titulares: tit, suplentes: sup, capitan: tit.includes(al.capitan) ? al.capitan : (al.capitan && tit.includes(movidoA(eid, al.capitan, jornada)) ? movidoA(eid, al.capitan, jornada) : null), huecos: 11 - tit.length, fuente: al.fuente, autor: al.fuente === 'moderador' ? al.autor : null };
+  if (completar) for (const x of pl) if (!tit.includes(x) && !sup.includes(x)) sup.push(x);
+  return { formacion: formacionDe(tit), titulares: tit, suplentes: sup, libres: [...libres].filter(x => tit.includes(x) || sup.includes(x)), capitan: tit.includes(al.capitan) ? al.capitan : (al.capitan && tit.includes(movidoA(eid, al.capitan, jornada)) ? movidoA(eid, al.capitan, jornada) : null), huecos: 11 - tit.length, fuente: al.fuente, autor: al.fuente === 'moderador' ? al.autor : null };
 }
 function alineacionNormal(eid, jornada, kMax = jornada) {
   // Jornadas antiguas con la alineación del archivo de la liga (PDF): vale tal cual, salvo que un moderador la cambie en esa jornada.
@@ -346,7 +347,7 @@ function fijosDe(j, ids) { if (!infoPartida(j)) return new Set(); const cs = clu
 function adelantoDe(eid, P) {
   const info = infoPartida(P), e = ultimaEntrada(eid, P, P, true);
   if (!info || !e) return null;
-  const a = procesarAlineacion(eid, P, e, fijosDe(P, [...e.titulares, ...(e.suplentes || [])]));
+  const a = procesarAlineacion(eid, P, e, fijosDe(P, [...e.titulares, ...(e.suplentes || [])]), e.fase !== 'adelanto');
   const esAd = id => info.clubs.has(jug(id).c);
   const tit = e.fase === 'adelanto' ? a.titulares.filter(esAd) : a.titulares, sup = e.fase === 'adelanto' ? a.suplentes.filter(esAd) : a.suplentes;
   return { ...a, titulares: tit, suplentes: sup, capitan: tit.includes(a.capitan) ? a.capitan : null, fase: e.fase || 'completa', guardado: e.guardado };
@@ -616,9 +617,21 @@ function vPartidos() {
 // si el fichaje los cambió por otro, pone al nuevo en su sitio.
 function limpiarBorrador(B, eid, j) {
   const pl = plantillaEn(eid, j), usados = new Set([...B.titulares, ...B.suplentes]);
-  const fix = x => { if (pl.includes(x) || esFijo(j, x)) return x; let y = x; for (let i = 0; i < 20 && !pl.includes(y); i++) { const n = movidoA(eid, y, j); if (n === y) break; y = n; } return pl.includes(y) && !usados.has(y) ? (usados.add(y), y) : null; };
+  const fix = x => { if (pl.includes(x) || esFijo(j, x) || B.libres?.includes(x)) return x; let y = x; for (let i = 0; i < 20 && !pl.includes(y); i++) { const n = movidoA(eid, y, j); if (n === y) break; y = n; } return pl.includes(y) && !usados.has(y) ? (usados.add(y), y) : null; };
   B.titulares = B.titulares.map(fix).filter(Boolean); B.suplentes = B.suplentes.map(fix).filter(Boolean);
-  if (B.capitan && !pl.includes(B.capitan) && !esFijo(j, B.capitan)) B.capitan = null;
+  if (B.capitan && !pl.includes(B.capitan) && !esFijo(j, B.capitan) && !B.libres?.includes(B.capitan)) B.capitan = null;
+}
+// Jornada partida: un moderador añade a cualquier jugador de los partidos adelantados sin ficharlo (no toca plantillas ni movimientos).
+function panelLibreMod(B, info, pl) {
+  const res = h('div', { id: 'libreResultados', class: 'resbusca', style: 'max-height:260px;overflow-y:auto;max-width:none' });
+  const pintar = q => { q = norm(q.trim());
+    const ids = q.length < 2 ? [] : Object.keys(JUG).filter(id => info.clubs.has(jug(id).c) && !pl.includes(id) && norm(jug(id).n + ' ' + jug(id).c).includes(q)).sort((a, b) => POS_ORDEN.indexOf(jug(a).p) - POS_ORDEN.indexOf(jug(b).p) || jug(a).n.localeCompare(jug(b).n)).slice(0, 30);
+    res.replaceChildren(...(ids.length ? ids.map(x => h('div', { class: 'rb' }, h('span', { class: 'pchip' }, jug(x).p), h('div', { style: 'min-width:0' }, h('div', {}, jug(x).n), h('div', { class: 'sub' }, jug(x).c)),
+      h('button', { type: 'button', class: 'chipbtn', onclick: () => { B.libres = [...(B.libres || []), x]; B.suplentes.push(x); UI.libreQ = ''; render(); } }, 'Añadir'))) : [h('div', { class: 'sub', style: 'padding:6px 0' }, q.length < 2 ? 'Escribe al menos 2 letras.' : 'Ningún jugador de estos partidos con ese nombre.')])); };
+  const inp = h('input', { type: 'text', id: 'libreBusca', placeholder: 'Nombre o club', autocomplete: 'off', value: UI.libreQ || '', oninput: e => { UI.libreQ = e.target.value; pintar(e.target.value); } });
+  pintar(UI.libreQ || '');
+  return h('div', { class: 'panel admin', style: 'padding:12px' }, h('h3', {}, 'Añadir jugador sin fichaje'),
+    h('p', { class: 'sub', style: 'margin:4px 0 8px' }, `Puedes poner a cualquier jugador de ${[...info.clubs].join(', ')}, aunque el equipo ya no lo tenga. Solo cuenta para estos partidos: no se apunta ningún fichaje ni cambia la plantilla. Entra como suplente; luego márcalo como titular si hace falta.`), inp, res);
 }
 // Fichaje rápido desde el editor de alineación (solo administradores): «x por y» con y = el jugador tocado.
 function panelFichaRapida(eid, j, sale) {
@@ -654,12 +667,15 @@ function editorAlineacion(eid, ab, comoMod = false, adelanto = false) {
   if (!UI.borrador || UI.borrador.eid !== eid || UI.borrador.j !== ab || !!UI.borrador.adelanto !== adelanto) {
     let a = adelanto ? adelantoDe(eid, ab) : alineacionEn(eid, ab), sugerida = false;
     if (adelanto && !a) { const R = alineacionNormal(eid, ab, ab - 1); a = { titulares: R.titulares.filter(esAd), suplentes: R.suplentes.filter(esAd), capitan: esAd(R.capitan) ? R.capitan : null }; sugerida = true; }
-    UI.borrador = { eid, j: ab, adelanto, sugerida, titulares: [...a.titulares], suplentes: [...a.suplentes], capitan: a.capitan || null };
+    UI.borrador = { eid, j: ab, adelanto, sugerida, titulares: [...a.titulares], suplentes: [...a.suplentes], capitan: a.capitan || null, libres: [...(a.libres || [])] };
   }
   const B = UI.borrador; limpiarBorrador(B, eid, ab);
-  const pl = [...plantillaEn(eid, ab), ...[...B.titulares, ...B.suplentes].filter(x => yaJugo(x) && !plantillaEn(eid, ab).includes(x))].filter(id => !adelanto || esAd(id));
-  // Todos los que no van de titulares van al banquillo: no se puede dejar a nadie fuera.
-  for (const x of pl) if (!B.titulares.includes(x) && !B.suplentes.includes(x)) B.suplentes.push(x);
+  const pl0 = plantillaEn(eid, ab);
+  const pl = [...pl0, ...[...B.titulares, ...B.suplentes, ...(B.libres || [])].filter((x, i, a) => a.indexOf(x) === i && !pl0.includes(x) && (yaJugo(x) || B.libres?.includes(x)))].filter(id => !adelanto || esAd(id));
+  // Jornada partida (moderadores): se puede poner a cualquier jugador de esos partidos sin ficharlo.
+  const libreMod = adelanto && esModerador();
+  // Todos los que no van de titulares van al banquillo: no se puede dejar a nadie fuera (en los partidos adelantados se elige a quién poner).
+  if (!adelanto) for (const x of pl) if (!B.titulares.includes(x) && !B.suplentes.includes(x)) B.suplentes.push(x);
   const c = contar(B.titulares);
   B.formacion = formacionDe(B.titulares);
   if (B.capitan && !B.titulares.includes(B.capitan)) B.capitan = null;
@@ -674,14 +690,15 @@ function editorAlineacion(eid, ab, comoMod = false, adelanto = false) {
     if (fijo(id)) { toast(`El partido de ${jug(id).c} de la jornada ${ab} ya ha empezado: ${jug(id).n} no se puede cambiar.`); return; }
     if ((rol === 'T' && B.titulares.includes(id)) || (rol === 'S' && B.suplentes.includes(id))) return;
     B.titulares = B.titulares.filter(x => x !== id); B.suplentes = B.suplentes.filter(x => x !== id);
-    if (rol === 'T') B.titulares.push(id); else B.suplentes.push(id); render();
+    if (rol === 'T') B.titulares.push(id); else if (rol === 'S') B.suplentes.push(id); render();
   };
   const lista = POS_ORDEN.flatMap(pos => pl.filter(id => jug(id).p === pos)).map(id => {
-    const rol = B.titulares.includes(id) ? 'T' : 'S';
+    const rol = B.titulares.includes(id) ? 'T' : B.suplentes.includes(id) ? 'S' : '-';
     return h('div', { class: 'chk' + (fijo(id) ? ' fijo' : '') }, h('span', { class: 'pchip' }, jug(id).p), h('div', {}, h('div', {}, jug(id).n), h('div', { class: 'sub' }, jug(id).c + (fijo(id) ? ' · 🔒 su partido ya ha empezado' : yaJugo(id) ? ' · su partido ya ha empezado (puedes cambiarlo por ser moderador)' : ''))),
       h('div', { class: 'rol' },
         h('button', { type: 'button', class: 'chipbtn', 'aria-pressed': rol === 'T' ? 'true' : 'false', onclick: () => marcar(id, 'T') }, 'Titular'),
         h('button', { type: 'button', class: 'chipbtn sup', 'aria-pressed': rol === 'S' ? 'true' : 'false', onclick: () => marcar(id, 'S') }, 'Suplente'),
+        adelanto ? h('button', { type: 'button', class: 'chipbtn', 'aria-pressed': rol === '-' ? 'true' : 'false', onclick: () => marcar(id, '-') }, 'No juega') : '',
         puedeFichar ? h('button', { type: 'button', class: 'chipbtn fichar', onclick: () => abrirFicha(id) }, '⇄ Fichar') : ''));
   });
   const estado = [h('span', { class: B.titulares.length === 11 || (adelanto && B.titulares.length <= 11) ? 'ok-txt' : 'bad-txt' }, `Titulares ${B.titulares.length}/11`), ...POS_ORDEN.map(p => h('span', { class: okPos(p) ? 'ok-txt' : 'bad-txt', title: `Entre ${LIMITES[p][0]} y ${LIMITES[p][1]}` }, `${p} ${c[p] || 0}`))];
@@ -699,6 +716,7 @@ function editorAlineacion(eid, ab, comoMod = false, adelanto = false) {
       h('div', { class: 'row', style: 'gap:14px' }, estado, h('span', { class: okSup ? 'ok-txt' : 'bad-txt' }, `SUP ${B.suplentes.length}/${N_SUPLENTES}`)),
       puedeFichar && !adelanto && plantillaEn(eid, ab).length < N_PLANTILLA ? h('div', { class: 'banner', style: 'margin:0' }, h('div', {}, h('b', {}, `${part(eid).nombre} tiene ${plantillaEn(eid, ab).length} de ${N_PLANTILLA} jugadores. `), 'Puedes fichar a alguien sin soltar a nadie para completar la plantilla.'), h('button', { type: 'button', id: 'btnFicharSinSoltar', onclick: () => { UI.fichaPor = { eid, j: ab, sale: null }; UI.fichaQ = ''; render(); setTimeout(() => $('#fichaBusca')?.focus(), 30); } }, '＋ Fichar sin soltar a nadie')) : '',
       puedeFichar && UI.fichaPor && UI.fichaPor.eid === eid && UI.fichaPor.j === ab && (UI.fichaPor.sale ? pl.includes(UI.fichaPor.sale) : plantillaEn(eid, ab).length < N_PLANTILLA) ? panelFichaRapida(eid, ab, UI.fichaPor.sale) : '',
+      libreMod ? panelLibreMod(B, info, pl) : '',
       h('div', {}, lista),
       adelanto && B.sugerida ? h('div', { class: 'banner', style: 'margin:0' }, h('div', {}, h('b', {}, 'Aún sin guardar. '), 'Te proponemos los jugadores de estos clubes que tienes en tu alineación actual, pero solo cuentan si pulsas «Guardar» antes de que empiece su partido.')) : '',
       info && !adelanto && [...B.titulares, ...B.suplentes].some(fijo) ? h('p', { class: 'sub', style: 'margin:0' }, '🔒 Jornada partida: los jugadores cuyo partido ya se ha jugado quedan fijos. Completa el resto de puestos.') : '',
@@ -962,14 +980,14 @@ function reclamar(eid) {
 }
 async function guardarAlineacion(eid, ab, extra = {}) {
   const B = UI.borrador, d = miDoc(); limpiarBorrador(B, eid, ab);
-  const historial = { ...(d?.historial || {}), [ab]: { formacion: B.formacion, titulares: B.titulares, suplentes: B.suplentes, capitan: B.capitan || null, equipo: eid, guardado: new Date().toISOString(), ...extra } };
+  const historial = { ...(d?.historial || {}), [ab]: { formacion: B.formacion, titulares: B.titulares, suplentes: B.suplentes, capitan: B.capitan || null, ...((B.libres || []).some(x => B.titulares.includes(x) || B.suplentes.includes(x)) ? { libres: B.libres.filter(x => B.titulares.includes(x) || B.suplentes.includes(x)) } : {}), equipo: eid, guardado: new Date().toISOString(), ...extra } };
   if (await guardar(() => S.db.doc('alineaciones/' + S.yo).update({ historial }), (extra.fase === 'adelanto' ? 'Partidos adelantados guardados para la jornada ' : 'Alineación guardada para la jornada ') + ab)) { UI.borrador = null; render(); }
 }
 // El administrador o un moderador cambia la alineación de cualquier equipo: correcciones/alineaciones.equipos[eid][jornada].
 async function guardarAlineacionMod(eid, j, extra = {}) {
   limpiarBorrador(UI.borrador, eid, j);
   const B = UI.borrador, actual = S.correcciones.alineaciones?.equipos || {};
-  const equipos = { ...actual, [eid]: { ...(actual[eid] || {}), [j]: { formacion: B.formacion, titulares: B.titulares, suplentes: B.suplentes, capitan: B.capitan || null, equipo: eid, guardado: new Date().toISOString(), autor: S.yo, fuente: 'moderador', ...(j < jornadaAbierta() ? { soloJornada: true } : {}), ...extra } } };
+  const equipos = { ...actual, [eid]: { ...(actual[eid] || {}), [j]: { formacion: B.formacion, titulares: B.titulares, suplentes: B.suplentes, capitan: B.capitan || null, ...((B.libres || []).some(x => B.titulares.includes(x) || B.suplentes.includes(x)) ? { libres: B.libres.filter(x => B.titulares.includes(x) || B.suplentes.includes(x)) } : {}), equipo: eid, guardado: new Date().toISOString(), autor: S.yo, fuente: 'moderador', ...(j < jornadaAbierta() ? { soloJornada: true } : {}), ...extra } } };
   if (await guardar(() => S.db.doc('correcciones/alineaciones').set({ equipos }), `Alineación de ${part(eid).nombre} guardada para la jornada ${j}`)) { UI.borrador = null; UI.editMod = null; render(); }
 }
 // Cambio rápido de capitán por el administrador o un moderador: guarda la alineación actual con el nuevo capitán.
@@ -1140,7 +1158,7 @@ function vPartidas() {
       h('label', { class: 'f' }, 'Equipo', h('select', { id: 'selEquipoPart', onchange: e => { UI.equipoPart = e.target.value; UI.borrador = null; UI.editMod = null; render(); } }, ps.map(x => h('option', { value: x.id, selected: x.id === eid }, x.nombre + (x.id === mio ? ' (el tuyo)' : '')))))),
   ];
   const tieneJug = plantillaEn(eid, P).some(id => info.clubs.has(jug(id).c));
-  if (!tieneJug && !adelantoDe(eid, P)) bloques.push(h('p', { class: 'sub' }, `${p.nombre} no tiene jugadores de ${[...info.clubs].join(', ')}: no tiene nada que elegir en los partidos adelantados.`));
+  if (!tieneJug && !adelantoDe(eid, P) && !(S.db && esModerador())) bloques.push(h('p', { class: 'sub' }, `${p.nombre} no tiene jugadores de ${[...info.clubs].join(', ')}: no tiene nada que elegir en los partidos adelantados.`));
   else if ((propio || comoMod) && (!todosEmpezados || esModerador())) bloques.push(editorAlineacion(eid, P, comoMod, true));
   else {
     const A = adelantoDe(eid, P);
