@@ -87,7 +87,16 @@ def partido(html):
             ev = [i.get('alt', '') for i in row.select('td.events img')]
             gp = sum(1 for e in ev if re.search(r'penalti', e, re.I) and re.search(r'gol', e, re.I))
             n = len(td.select('img.pica')); tp = td.get_text(strip=True)
-            out[slug] = {'min': int(mm.group(1)) if mm else 0, 'g': sum(1 for e in ev if e == 'Gol'), 'gp': gp,
+            mins = int(mm.group(1)) if mm else 0
+            if not mins:
+                # A veces la ficha no trae «Minutos jugados» (sobre todo en los que salen del banquillo):
+                # se sacan del cambio que aparece junto al nombre (Entrada N' -> 90-N; Salida/Lesionado N' -> N).
+                nm = row.select_one('td.name'); alts = [i.get('alt') or '' for i in nm.select('img')] if nm else []
+                mi = re.search(r"(\d+)\s*'", nm.get_text(' ') if nm else '')
+                if mi and 'Entrada' in alts: mins = max(1, 90 - int(mi.group(1)))
+                elif mi and ('Salida' in alts or 'Lesionado' in alts): mins = int(mi.group(1))
+                elif not mi and (td.select('img.pica') or td.get_text(strip=True) == 'SC'): mins = 90   # titular sin cambios y con valoración
+            out[slug] = {'min': mins, 'g': sum(1 for e in ev if e == 'Gol'), 'gp': gp,
                          'pf': sum(1 for e in ev if re.search(r'penalti fallado', e, re.I)), 'a': sum(1 for e in ev if e == 'Asistencia'), 'pp': sum(1 for e in ev if re.search(r'propia', e, re.I)),
                          'tr': sum(1 for e in ev if re.search(r'roja|expuls|doble amarilla', e, re.I)),
                          'res': None if gf is None else ('G' if gf > ge else 'P' if gf < ge else 'E'), 'ge': ge or 0,
