@@ -24,10 +24,11 @@ for (j, l, v), url in sorted(enl.items()):
     jugs, (gl, gv) = ff.partido(html)
     if gl is None: d['errores'].append(f'{l}-{v} sin marcador'); continue
     d['resultados'][f'{l}-{v}'] = f'{gl}-{gv}'
+    d.setdefault('crudo', {})[f'{l}-{v}'] = {k: {**x, 'eventos': None} for k, x in jugs.items()}
     for slug, st in jugs.items():
         jid = por_slug.get((slug, l)) or por_slug.get((slug, v)) or (por_slug_sola[slug][0] if len(por_slug_sola.get(slug, [])) == 1 else None)
-        if not jid: d['sinId'].append(f'{slug}@{l}-{v}')
-        else: st['club'] = l if jid.split('.')[1] == l.lower()[:4] else None; st.pop('eventos', None); d['stats'][jid] = st
+        if not jid: d['sinId'].append(f'{slug}@{l}-{v}'); continue
+        st.pop('eventos', None); d['stats'][jid] = st
     time.sleep(1)
     print(j, l, v, gl, gv, len(jugs))
 pathlib.Path('historico.json').write_text(json.dumps(out, ensure_ascii=False))
