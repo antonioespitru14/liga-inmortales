@@ -329,6 +329,8 @@ function procesarAlineacion(eid, jornada, al, fijos = new Set()) {
   }
   const vale = x => pl.includes(x) || fijos.has(x);
   tit = tit.filter(vale); sup = sup.filter(vale);
+  // No hay «fuera de la convocatoria»: quien no es titular es suplente (los que falten, al final del banquillo).
+  for (const x of pl) if (!tit.includes(x) && !sup.includes(x)) sup.push(x);
   return { formacion: formacionDe(tit), titulares: tit, suplentes: sup, capitan: tit.includes(al.capitan) ? al.capitan : (al.capitan && tit.includes(movidoA(eid, al.capitan, jornada)) ? movidoA(eid, al.capitan, jornada) : null), huecos: 11 - tit.length, fuente: al.fuente, autor: al.fuente === 'moderador' ? al.autor : null };
 }
 function alineacionNormal(eid, jornada, kMax = jornada) {
@@ -655,28 +657,30 @@ function editorAlineacion(eid, ab, comoMod = false, adelanto = false) {
   }
   const B = UI.borrador; limpiarBorrador(B, eid, ab);
   const pl = [...plantillaEn(eid, ab), ...[...B.titulares, ...B.suplentes].filter(x => yaJugo(x) && !plantillaEn(eid, ab).includes(x))].filter(id => !adelanto || esAd(id));
+  // Todos los que no van de titulares van al banquillo: no se puede dejar a nadie fuera.
+  for (const x of pl) if (!B.titulares.includes(x) && !B.suplentes.includes(x)) B.suplentes.push(x);
   const c = contar(B.titulares);
   B.formacion = formacionDe(B.titulares);
   if (B.capitan && !B.titulares.includes(B.capitan)) B.capitan = null;
   const okPos = p => adelanto ? (c[p] || 0) <= LIMITES[p][1] : (c[p] || 0) >= LIMITES[p][0] && (c[p] || 0) <= LIMITES[p][1];
   const okTit = (adelanto ? B.titulares.length <= 11 : B.titulares.length === 11) && POS_ORDEN.every(okPos);
-  const okSup = B.suplentes.length <= N_SUPLENTES;
+  const okSup = adelanto || B.suplentes.length <= N_SUPLENTES;
   const capFijo = B.capitan && fijo(B.capitan);
   const selCap = h('select', { id: 'selCapitan', disabled: !!capFijo, title: capFijo ? 'Su partido ya ha empezado: el capitán no se puede cambiar' : '', onchange: e => { B.capitan = e.target.value || null; render(); } }, h('option', { value: '' }, 'Sin capitán'), B.titulares.filter(x => !fijo(x) || x === B.capitan).map(x => h('option', { value: x, selected: x === B.capitan }, jug(x).n)));
   const puedeFichar = !!(S.db && S.yo);
   const abrirFicha = jid => { UI.fichaPor = { eid, j: ab, sale: jid }; UI.fichaQ = ''; render(); setTimeout(() => { const el = $('#fichaBusca'); if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }, 30); };
   const marcar = (id, rol) => {
     if (fijo(id)) { toast(`El partido de ${jug(id).c} de la jornada ${ab} ya ha empezado: ${jug(id).n} no se puede cambiar.`); return; }
+    if ((rol === 'T' && B.titulares.includes(id)) || (rol === 'S' && B.suplentes.includes(id))) return;
     B.titulares = B.titulares.filter(x => x !== id); B.suplentes = B.suplentes.filter(x => x !== id);
-    if (rol === 'T') B.titulares.push(id); if (rol === 'S') B.suplentes.push(id); render();
+    if (rol === 'T') B.titulares.push(id); else B.suplentes.push(id); render();
   };
   const lista = POS_ORDEN.flatMap(pos => pl.filter(id => jug(id).p === pos)).map(id => {
-    const rol = B.titulares.includes(id) ? 'T' : B.suplentes.includes(id) ? 'S' : '-';
+    const rol = B.titulares.includes(id) ? 'T' : 'S';
     return h('div', { class: 'chk' + (fijo(id) ? ' fijo' : '') }, h('span', { class: 'pchip' }, jug(id).p), h('div', {}, h('div', {}, jug(id).n), h('div', { class: 'sub' }, jug(id).c + (fijo(id) ? ' · 🔒 su partido ya ha empezado' : yaJugo(id) ? ' · su partido ya ha empezado (puedes cambiarlo por ser moderador)' : ''))),
       h('div', { class: 'rol' },
         h('button', { type: 'button', class: 'chipbtn', 'aria-pressed': rol === 'T' ? 'true' : 'false', onclick: () => marcar(id, 'T') }, 'Titular'),
         h('button', { type: 'button', class: 'chipbtn sup', 'aria-pressed': rol === 'S' ? 'true' : 'false', onclick: () => marcar(id, 'S') }, 'Suplente'),
-        h('button', { type: 'button', class: 'chipbtn', 'aria-pressed': rol === '-' ? 'true' : 'false', onclick: () => marcar(id, '-') }, 'Fuera'),
         puedeFichar ? h('button', { type: 'button', class: 'chipbtn fichar', onclick: () => abrirFicha(id) }, '⇄ Fichar') : ''));
   });
   const estado = [h('span', { class: B.titulares.length === 11 || (adelanto && B.titulares.length <= 11) ? 'ok-txt' : 'bad-txt' }, `Titulares ${B.titulares.length}/11`), ...POS_ORDEN.map(p => h('span', { class: okPos(p) ? 'ok-txt' : 'bad-txt', title: `Entre ${LIMITES[p][0]} y ${LIMITES[p][1]}` }, `${p} ${c[p] || 0}`))];
