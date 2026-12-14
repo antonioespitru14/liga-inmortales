@@ -16,8 +16,9 @@ jobs:
           python-version: '3.12'
       - run: pip install -q beautifulsoup4 lxml
       - run: |
-          JORNADAS=1-12 python robot/historico.py
-          mkdir out && mv historico.json out/ && cd out
+          mkdir out && cd out
+          A="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36"
+          for u in $(curl -sL -A "$A" https://www.futbolfantasy.com/laliga/calendario | grep -o 'https://www.futbolfantasy.com/partidos/[0-9]*-\(elche-barcelona\|betis-real-sociedad\)' | sort -u); do curl -sL -A "$A" "$u" -o "$(basename $u).html"; done
           git init -q && git checkout -q -b muestras-ff && git add . && git -c user.name=r -c user.email=r@r commit -qm m
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" muestras-ff
 # Mon Dec 14 17:13:48 UTC 2026
