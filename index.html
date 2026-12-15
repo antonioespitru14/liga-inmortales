@@ -754,7 +754,10 @@ function capaResumen(num) {
   // Mismo orden de columnas que la hoja de la liga.
   const ORDEN = ['u7', 'u3', 'u6', 'u1', 'u2', 'u4', 'u5'];
   const eqs = [...participantes()].sort((a, b) => (ORDEN.indexOf(a.id) + 99) % 99 - (ORDEN.indexOf(b.id) + 99) % 99).map(p => {
-    const r = puntuarEquipo(p.id, jor), t = totalJornada(p.id, jor, ex), al = r.al;
+    const r = puntuarEquipo(p.id, jor), t = totalJornada(p.id, jor, ex);
+    // Jornada partida a medias: solo los jugadores de los partidos ya jugados, con la alineación de «Jornadas partidas».
+    const info = jor.parcial ? infoPartida(num) : null, esAd = id => info.clubs.has(jug(id).c);
+    const al = !info ? r.al : r.al.adelanto ? { ...r.al.adelanto, titulares: r.al.adelanto.titulares.filter(esAd), suplentes: r.al.adelanto.suplentes.filter(esAd) } : { ...r.al, titulares: r.al.titulares.filter(esAd), suplentes: r.al.suplentes.filter(esAd) };
     const tit = POS_ORDEN.flatMap(pos => al.titulares.filter(x => jug(x).p === pos));
     const ptsDe = jid => { const f = r.filas.find(f => f.jid === jid && !f.entraPor); return f && !f.nojugo && f.pts != null ? f.pts : '-'; };
     const entra = jid => { const f = r.filas.find(f => f.jid === jid && f.entraPor); return f && f.pts != null ? f.pts : ''; };
@@ -763,7 +766,7 @@ function capaResumen(num) {
       tit: tit.map(x => [nombreCorto(x).toUpperCase() + (x === al.capitan ? '(C)' : ''), ptsDe(x)]),
       sup: (al.suplentes || []).map(x => [nombreCorto(x).toUpperCase(), entra(x)]) };
   });
-  const nT = Math.max(11, ...eqs.map(e => e.tit.length)), nS = Math.max(3, ...eqs.map(e => e.sup.length));
+  const nT = Math.max(jor.parcial ? 1 : 11, ...eqs.map(e => e.tit.length)), nS = Math.max(jor.parcial ? 0 : 3, ...eqs.map(e => e.sup.length));
   const C = { tit: 'rgba(128,128,128,.16)', sup: 'rgba(70,120,230,.28)', ext: 'rgba(18,122,75,.16)', cab: 'var(--accent)' };
   const td = (txt, st = '') => h('td', { style: 'padding:1px 2px;border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0;' + st }, txt);
   const bloque = (grupo, fs) => h('table', { style: `width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:6px;font-size:${fs}px;line-height:1.4;letter-spacing:-.01em` },
@@ -1311,7 +1314,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) carg
 iniciar();
 </script>
 <script>
-window.WEB_VERSION='20261215123423';
+window.WEB_VERSION='20261215124931';
 (function(){let aviso=false;async function mira(){if(aviso)return;try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/WEB_VERSION='(\d+)'/);if(m&&m[1]!==window.WEB_VERSION){aviso=true;const d=document.createElement('div');d.id='avisoVersion';d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#1d6b45;color:#fff;padding:12px 14px;border-radius:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 6px 20px rgba(0,0,0,.25);font:15px system-ui,sans-serif';d.innerHTML='<span>Hay una versión nueva de la web.</span>';const b=document.createElement('button');b.textContent='Actualizar';b.style.cssText='background:#fff;color:#1d6b45;border:0;border-radius:8px;padding:8px 14px;font-weight:700';b.onclick=()=>location.replace(location.pathname+'?v='+Date.now()+location.hash);d.appendChild(b);document.body.appendChild(d);}}catch(e){}}
 setTimeout(mira,1500);setInterval(mira,300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)mira();});})();
 </script>
