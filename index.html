@@ -501,7 +501,7 @@ function vClasificacion() {
     pie = `Mejor de la jornada ${u}: ${top.p.nombre} con ${top.t} puntos. `;
   }
   return [h('section', { class: 'panel' },
-    h('div', { class: 'row between' }, h('h2', {}, 'Clasificación general'), h('span', { class: 'sub' }, (u ? `Tras la jornada ${u}` : '') + D.jornadas.filter(j => j.parcial).map(j => ` + partidos adelantados de la J${j.num} (sin extras)`).join(''))),
+    h('div', { class: 'row between' }, h('h2', {}, 'Clasificación general'), u ? h('button', { id: 'btnResumenClas', class: 'ghost', onclick: () => { UI.resumen = u; render(); } }, `📱 Resumen J${u}`) : '', h('span', { class: 'sub' }, (u ? `Tras la jornada ${u}` : '') + D.jornadas.filter(j => j.parcial).map(j => ` + partidos adelantados de la J${j.num} (sin extras)`).join(''))),
     h('div', { class: 'scroll', style: 'margin-top:10px' }, tabla),
     h('p', { class: 'sub', style: 'margin:10px 0 0' }, pie + 'Los totales se recalculan solos al cargar una jornada o cambiar una regla.'))];
 }
@@ -740,14 +740,47 @@ function panelAdminEquipo(eid, mbs) {
       ...mbs.map(m => h('button', { class: 'danger', onclick: e => confirmar(e.currentTarget, () => liberar(m._id)) }, 'Quitar a ' + nombreDe(m._id)))));
 }
 
+// Resumen de una jornada en una sola pantalla de móvil (para hacer captura): equipos por puntos y los puntos de cada jugador.
+const CORTO_NO = new Set(['Junior', 'González', 'Hernández', 'Alarcón', 'Resurrección', 'Silva', 'García', 'Gómez', 'Fernández', 'Pérez', 'Martín', 'Romero', 'Rodríguez', 'López', 'Garcia', 'Martínez', 'Sánchez']);
+function nombreCorto(jid) {
+  const w = jug(jid).n.split(' ');
+  if (w.length < 2) return w[0];
+  const resto = w.slice(1).join(' ');
+  return CORTO_NO.has(w[w.length - 1]) && w.length === 2 ? w[0] : resto;
+}
+function capaResumen(num) {
+  const jor = D.jornadas.find(j => j.num === num); if (!jor) return '';
+  const ex = extrasJornada(jor);
+  const res = participantes().map(p => { const r = puntuarEquipo(p.id, jor); return { p, r, x: ex[p.id] || 0, t: totalJornada(p.id, jor, ex) }; }).sort((a, b) => b.t - a.t);
+  const vals = [...new Set(res.map(x => x.t))].sort((a, b) => b - a);
+  const todos = res.flatMap(x => x.r.filas.filter(f => f.pts != null && !f.nojugo).map(f => ({ ...f, eq: x.p })));
+  const mvp = [...todos].sort((a, b) => b.pts - a.pts).slice(0, 3);
+  const clas = clasificacion(ultimaJornada());
+  const col = v => v >= 8 ? 'var(--accent)' : v <= 0 ? 'var(--warn)' : 'var(--ink)';
+  const cerrar = () => { UI.resumen = null; render(); };
+  return h('div', { id: 'capaResumen', onclick: cerrar, style: 'position:fixed;inset:0;z-index:9000;background:var(--bg);overflow-y:auto;padding:max(10px, env(safe-area-inset-top)) 10px 10px;font-size:11.5px;line-height:1.3' },
+    h('div', { style: 'max-width:440px;margin:0 auto' },
+      h('div', { style: 'display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:4px;margin-bottom:6px' },
+        h('b', { style: 'font-family:var(--display, inherit);font-size:17px;letter-spacing:.02em' }, 'LIGA INMORTALES · J' + num + (jor.parcial ? ' (adelantados)' : '')),
+        h('span', { style: 'color:var(--muted);font-size:10px' }, 'toca para cerrar')),
+      ...res.map((x, i) => h('div', { style: 'padding:4px 0;border-bottom:1px solid var(--line)' },
+        h('div', { style: 'display:flex;justify-content:space-between;align-items:center;font-size:13px' },
+          h('span', {}, h('b', { style: 'display:inline-block;width:16px' }, (vals.indexOf(x.t) + 1) + ''), h('span', { class: 'dot', style: 'background:' + x.p.color }), h('b', {}, x.p.nombre)),
+          h('span', {}, x.x ? h('span', { style: 'color:var(--muted);font-size:10.5px' }, `${x.r.total} +${x.x} = `) : '', h('b', { style: 'font-size:15px' }, x.t))),
+        h('div', { style: 'color:var(--ink);margin-top:1px' }, ...x.r.filas.filter(f => f.pts != null).flatMap((f, k) => [k ? h('span', { style: 'color:var(--line)' }, ' · ') : '',
+          h('span', { style: 'white-space:nowrap;' + (f.nojugo ? 'color:var(--muted);text-decoration:line-through' : '') }, (f.entraPor ? '↑' : '') + nombreCorto(f.jid) + (f.cap ? ' (C)' : '') + ' ', h('b', { style: 'color:' + col(f.pts) }, f.nojugo ? '–' : f.pts))])))),
+      mvp.length ? h('div', { style: 'margin-top:6px' }, h('b', {}, 'Mejores: '), mvp.map(f => `${nombreCorto(f.jid)} ${f.pts} (${f.eq.nombre})`).join(' · ')) : '',
+      h('div', { style: 'margin-top:4px;color:var(--muted)' }, h('b', { style: 'color:var(--ink)' }, 'General: '), clas.map((c, i) => `${i + 1}. ${c.p.nombre} ${c.total}`).join(' · '))));
+}
 function vJornadas() {
   if (!D.jornadas.length) return [h('div', { class: 'panel empty' }, 'Aún no hay jornadas cargadas.')];
   const nums = jornadasCon().map(j => j.num);
-  UI.jornadaJ = UI.jornadaJ || nums[nums.length - 1];
+  UI.jornadaJ = UI.jornadaJ || ultimaJornada() || nums[nums.length - 1];
   const jor = D.jornadas.find(j => j.num === UI.jornadaJ);
   const ex = extrasJornada(jor);
   const res = participantes().map(p => ({ p, r: puntuarEquipo(p.id, jor), x: ex[p.id] || 0, t: totalJornada(p.id, jor, ex) })).sort((a, b) => b.t - a.t);
   const sel = h('select', { id: 'selJornada', onchange: e => { UI.jornadaJ = Number(e.target.value); render(); } }, nums.map(n => h('option', { value: n, selected: n === UI.jornadaJ }, 'Jornada ' + n)));
+  const btnRes = jor.totales && !jor.stats ? '' : h('button', { id: 'btnResumen', onclick: () => { UI.resumen = jor.num; render(); } }, '📱 Resumen para captura');
   const alineados = new Set(res.flatMap(x => x.r.filas.map(f => f.jid)));
   const stJ = statsJornada(jor);
   const filas = res.flatMap(x => { const cuentan = new Map(x.r.filas.map(f => [f.jid, f]));
@@ -757,7 +790,7 @@ function vJornadas() {
   const duenyo = id => filas.find(f => f.id === id)?.eq;
   return [
     h('section', { class: 'panel' },
-      h('div', { class: 'row between' }, h('h2', {}, 'Jornada ' + jor.num), h('div', { class: 'row' }, jor.fuente === 'archivo' ? h('span', { class: 'tag' }, 'Del archivo de la liga: solo totales') : h('span', { class: 'tag ok' }, 'Fuente: FutbolFantasy'), sel)),
+      h('div', { class: 'row between' }, h('h2', {}, 'Jornada ' + jor.num), h('div', { class: 'row' }, jor.fuente === 'archivo' ? h('span', { class: 'tag' }, 'Del archivo de la liga: solo totales') : h('span', { class: 'tag ok' }, 'Fuente: FutbolFantasy'), sel, btnRes)),
       h('div', { class: 'scroll', style: 'margin-top:10px' }, h('table', {},
         h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Equipo'), jor.totales && !jor.sumarExtras ? '' : h('th', { class: 'num' }, 'Jugadores'), jor.totales && !jor.sumarExtras ? '' : h('th', { class: 'num' }, 'Extra'), h('th', { class: 'num' }, 'Total'), jor.totales && !jor.sumarExtras ? '' : h('th', {}, 'Su mejor jugador'))),
         h('tbody', {}, res.map((x, i) => { const best = [...x.r.filas].sort((a, b) => b.pts - a.pts)[0];
@@ -1240,7 +1273,7 @@ function render() {
       avisos.push(h('div', { class: 'banner' }, h('div', {}, h('b', {}, `Jornada ${P} partida. `), `Elige tus jugadores para ${pend.map(m => m.l + '–' + m.v).join(' y ')} (${fechaCorta(pend[0].t)}) antes de que empiece.`), h('button', { onclick: () => { location.hash = '#partidas'; } }, 'Elegir'))); }
   if (S.cargado && S.yo && !mio && nombre !== 'equipos') avisos.push(h('div', { class: 'banner' }, h('div', {}, 'Elige tu equipo en ', h('a', { href: '#equipos' }, 'Equipos'), ' para poder hacer tu alineación.')));
   const activo = document.activeElement?.id, scroll = window.scrollY;
-  vista.replaceChildren(...avisos, ...VISTAS[nombre]());
+  vista.replaceChildren(...avisos, ...VISTAS[nombre](), UI.resumen ? capaResumen(UI.resumen) : '');
   if (activo && document.getElementById(activo)) document.getElementById(activo).focus({ preventScroll: true });
   window.scrollTo(0, scroll);
 }
@@ -1268,7 +1301,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) carg
 iniciar();
 </script>
 <script>
-window.WEB_VERSION='20261215122858';
+window.WEB_VERSION='20261215123113';
 (function(){let aviso=false;async function mira(){if(aviso)return;try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/WEB_VERSION='(\d+)'/);if(m&&m[1]!==window.WEB_VERSION){aviso=true;const d=document.createElement('div');d.id='avisoVersion';d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#1d6b45;color:#fff;padding:12px 14px;border-radius:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 6px 20px rgba(0,0,0,.25);font:15px system-ui,sans-serif';d.innerHTML='<span>Hay una versión nueva de la web.</span>';const b=document.createElement('button');b.textContent='Actualizar';b.style.cssText='background:#fff;color:#1d6b45;border:0;border-radius:8px;padding:8px 14px;font-weight:700';b.onclick=()=>location.replace(location.pathname+'?v='+Date.now()+location.hash);d.appendChild(b);document.body.appendChild(d);}}catch(e){}}
 setTimeout(mira,1500);setInterval(mira,300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)mira();});})();
 </script>
