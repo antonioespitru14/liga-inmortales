@@ -763,18 +763,19 @@ function capaResumen(num) {
     const entra = jid => { const f = r.filas.find(f => f.jid === jid && f.entraPor); return f && f.pts != null ? f.pts : ''; };
     const totalLiga = liga[p.id]?.total ?? t;
     return { p, extra: ex[p.id] || 0, t, acum: r1(totalLiga - t), totalLiga,
-      tit: tit.map(x => [nombreCorto(x).toUpperCase() + (x === al.capitan ? '(C)' : ''), ptsDe(x)]),
-      sup: (al.suplentes || []).map(x => [nombreCorto(x).toUpperCase(), entra(x)]) };
+      tit: tit.map(x => [nombreCorto(x).toUpperCase() + (x === al.capitan ? '(C)' : ''), ptsDe(x), jug(x).p]),
+      sup: (al.suplentes || []).map(x => [nombreCorto(x).toUpperCase(), entra(x), jug(x).p]) };
   });
   const nT = Math.max(jor.parcial ? 1 : 11, ...eqs.map(e => e.tit.length)), nS = Math.max(jor.parcial ? 0 : 3, ...eqs.map(e => e.sup.length));
+  const POSC = { POR: '230,170,0', DEF: '50,110,230', MED: '25,150,80', DEL: '215,55,55' }, fondo = (pos, a) => POSC[pos] ? `rgba(${POSC[pos]},${a})` : 'transparent';
   const C = { tit: 'rgba(128,128,128,.16)', sup: 'rgba(70,120,230,.28)', ext: 'rgba(18,122,75,.16)', cab: 'var(--accent)' };
   const td = (txt, st = '') => h('td', { style: 'padding:1px 2px;border:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:0;' + st }, txt);
   const bloque = (grupo, fs) => h('table', { style: `width:100%;border-collapse:collapse;table-layout:fixed;margin-bottom:6px;font-size:${fs}px;line-height:1.4;letter-spacing:-.01em` },
     h('colgroup', {}, ...grupo.flatMap(() => [h('col', {}), h('col', { style: 'width:27px' })])),
     h('thead', {}, h('tr', {}, ...grupo.flatMap(e => [h('th', { colspan: 2, style: 'padding:2px 3px;border:1px solid var(--line);font-size:11px;text-align:center;white-space:nowrap;overflow:hidden' }, h('span', { class: 'dot', style: 'background:' + e.p.color }), e.p.nombre)]))),
     h('tbody', {},
-      ...Array.from({ length: nT }, (_, i) => h('tr', {}, ...grupo.flatMap(e => { const [n, v] = e.tit[i] || ['', '']; return [td(n, 'background:' + C.tit + ';text-align:center'), td(v, 'text-align:center;font-weight:600' + (typeof v === 'number' && v >= 8 ? ';color:var(--accent)' : typeof v === 'number' && v < 0 ? ';color:var(--warn)' : ''))]; }))),
-      ...Array.from({ length: nS }, (_, i) => h('tr', {}, ...grupo.flatMap(e => { const [n, v] = e.sup[i] || ['', '']; return [td(n, 'background:' + C.sup + ';text-align:center'), td(v, 'text-align:center;font-weight:600')]; }))),
+      ...Array.from({ length: nT }, (_, i) => h('tr', {}, ...grupo.flatMap(e => { const [n, v, pos] = e.tit[i] || ['', '', '']; return [td(n, 'background:' + fondo(pos, .3) + ';text-align:center'), td(v, 'text-align:center;font-weight:600' + (typeof v === 'number' && v >= 8 ? ';color:var(--accent)' : typeof v === 'number' && v < 0 ? ';color:var(--warn)' : ''))]; }))),
+      ...Array.from({ length: nS }, (_, i) => h('tr', {}, ...grupo.flatMap(e => { const [n, v, pos] = e.sup[i] || ['', '', '']; const borde = i === 0 ? ';border-top:2px solid var(--ink)' : ''; return [td(n, 'background:' + fondo(pos, .18) + ';text-align:center;font-style:italic;color:var(--muted)' + borde), td(v, 'text-align:center;font-weight:600' + borde)]; }))),
       ...[['PUNTOS EXTRA', e => e.extra || '', C.ext], ['TOTAL JORNADA', e => e.t, ''], ['ACUMULADO', e => e.acum, ''], ['TOTAL LIGA', e => e.totalLiga, '']].map(([l, f, bg]) =>
         h('tr', {}, ...grupo.flatMap(e => [td(l, `font-size:${fs - 1.5}px;text-align:center;` + (bg ? 'background:' + bg : '')), td(f(e), 'text-align:center;font-weight:700' + (l === 'TOTAL JORNADA' ? ';font-size:' + (fs + 1.5) + 'px' : ''))])))));
   const cerrar = () => { UI.resumen = null; render(); };
@@ -783,7 +784,8 @@ function capaResumen(num) {
       h('div', { style: 'display:flex;justify-content:space-between;align-items:center;background:' + C.cab + ';color:#fff;padding:3px 8px;margin-bottom:5px;border-radius:4px' },
         h('b', { style: 'font-family:var(--display, inherit);font-size:16px;letter-spacing:.03em' }, 'JORNADA ' + num + (jor.parcial ? ' · ADELANTADOS' : '')),
         h('span', { style: 'font-size:9.5px;opacity:.85' }, 'LIGA INMORTALES · toca para cerrar')),
-      bloque(eqs.slice(0, 4), 8.5), bloque(eqs.slice(4), 9.5)));
+      bloque(eqs.slice(0, 4), 8.5), bloque(eqs.slice(4), 9.5),
+      h('div', { style: 'display:flex;gap:10px;justify-content:center;font-size:10px;color:var(--muted)' }, ...['POR', 'DEF', 'MED', 'DEL'].map(p => h('span', {}, h('span', { style: `display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:3px;background:${fondo(p, .45)}` }), p)), h('span', { style: 'font-style:italic' }, 'cursiva = suplente'))));
 }
 function vJornadas() {
   if (!D.jornadas.length) return [h('div', { class: 'panel empty' }, 'Aún no hay jornadas cargadas.')];
@@ -1314,7 +1316,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) carg
 iniciar();
 </script>
 <script>
-window.WEB_VERSION='20261215124931';
+window.WEB_VERSION='20261215125424';
 (function(){let aviso=false;async function mira(){if(aviso)return;try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/WEB_VERSION='(\d+)'/);if(m&&m[1]!==window.WEB_VERSION){aviso=true;const d=document.createElement('div');d.id='avisoVersion';d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#1d6b45;color:#fff;padding:12px 14px;border-radius:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 6px 20px rgba(0,0,0,.25);font:15px system-ui,sans-serif';d.innerHTML='<span>Hay una versión nueva de la web.</span>';const b=document.createElement('button');b.textContent='Actualizar';b.style.cssText='background:#fff;color:#1d6b45;border:0;border-radius:8px;padding:8px 14px;font-weight:700';b.onclick=()=>location.replace(location.pathname+'?v='+Date.now()+location.hash);d.appendChild(b);document.body.appendChild(d);}}catch(e){}}
 setTimeout(mira,1500);setInterval(mira,300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)mira();});})();
 </script>
