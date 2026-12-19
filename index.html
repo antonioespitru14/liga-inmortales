@@ -591,17 +591,32 @@ function ptsJugadorJornada(jid, jor) {
   return { pts: st.min > 0 ? puntosJugador(jid, st) : 0, jugo: st.min > 0, st };
 }
 function seguimientoEquipo(eid, ab) {
-  const jors = jornadasCon().filter(j => j.stats), pl = plantillaEn(eid, ab).slice().sort((a, b) => POS_ORDEN.indexOf(jug(a).p) - POS_ORDEN.indexOf(jug(b).p));
-  const cab = h('div', { style: 'margin-top:20px' }, h('h3', {}, 'Seguimiento de la plantilla'),
-    h('p', { class: 'sub', style: 'margin:4px 0 8px' }, 'Puntos de cada jugador en cada jornada según las reglas de la liga (sin el x2 de capitán). «–» = no jugó. Irán apareciendo más jornadas según se carguen.'));
-  if (!jors.length) return h('div', {}, cab, h('div', { class: 'empty' }, 'Todavía no hay jornadas con puntos por jugador.'));
-  const filas = pl.map(jid => { const v = jors.map(j => ptsJugadorJornada(jid, j)); const jug_ = v.filter(x => x && x.jugo);
-    return { jid, v, tot: r1(jug_.reduce((s, x) => s + x.pts, 0)), pj: jug_.length }; });
+  // Puntos que ha sumado el equipo en cada jornada (los mismos de la clasificación): por jugador, extras, total y acumulado.
+  const jors = jornadasCon(), cab = h('div', { style: 'margin-top:20px' }, h('h3', {}, 'Seguimiento del equipo'),
+    h('p', { class: 'sub', style: 'margin:4px 0 8px' }, 'Puntos que ha sumado cada jugador para el equipo en cada jornada (con el x2 del capitán y los suplentes que entraron). (C) = capitán, ↑ = entró desde el banquillo, «–» = alineado pero no jugó. Las filas de abajo son las de la clasificación.'));
+  if (!jors.length) return h('div', {}, cab, h('div', { class: 'empty' }, 'Todavía no hay jornadas.'));
+  const res = jors.map(j => { const ex = extrasJornada(j), r = puntuarEquipo(eid, j); return { j, r, x: ex[eid] || 0, t: totalJornada(eid, j, ex) }; });
+  const actuales = plantillaEn(eid, ab), ids = new Set(actuales);
+  for (const x of res) for (const f of x.r.filas) ids.add(f.jid);
+  const orden = id => (actuales.includes(id) ? 0 : 10) + POS_ORDEN.indexOf(jug(id).p);
+  const filas = [...ids].sort((a, b) => orden(a) - orden(b) || jug(a).n.localeCompare(jug(b).n)).map(jid => {
+    const v = res.map(x => x.r.filas.find(f => f.jid === jid) || null);
+    const cuenta = v.filter(f => f && !f.nojugo && f.pts != null);
+    return { jid, v, tot: r1(cuenta.reduce((s, f) => s + f.pts, 0)), pj: cuenta.length, ex: !actuales.includes(jid) };
+  }).filter(f => !f.ex || f.pj || f.v.some(Boolean));
+  let acum = Number(D.puntosPrevios?.[eid] || 0); const acums = res.map(x => (acum = r1(acum + x.t)));
+  const tdN = (c, st = '') => h('td', { class: 'num', style: st }, c);
+  const filaTot = (txt, vals, total, st) => h('tr', { style: st }, h('td', { colspan: 2 }, h('b', {}, txt)), ...vals.map(v => tdN(v === '' ? '' : h('b', {}, v))), tdN(h('b', {}, total)), tdN(''));
   return h('div', {}, cab, h('div', { class: 'scroll' }, h('table', { id: 'tablaSeguimiento' },
-    h('thead', {}, h('tr', {}, h('th', {}, 'Pos'), h('th', {}, 'Jugador'), jors.map(j => h('th', { class: 'num' }, 'J' + j.num)), h('th', { class: 'num' }, 'Total'), h('th', { class: 'num' }, 'Media'))),
-    h('tbody', {}, filas.map(f => h('tr', {}, h('td', {}, h('span', { class: 'pchip' }, jug(f.jid).p)), h('td', {}, jug(f.jid).n, h('div', { class: 'sub' }, jug(f.jid).c)),
-      f.v.map(x => h('td', { class: 'num', title: x?.st ? `${x.st.min}'` : '' }, x == null ? '' : x.jugo ? h('b', {}, x.pts) : h('span', { class: 'muted' }, '–'))),
-      h('td', { class: 'num total' }, f.tot), h('td', { class: 'num' }, f.pj ? r1(f.tot / f.pj) : '–')))))));
+    h('thead', {}, h('tr', {}, h('th', {}, 'Pos'), h('th', {}, 'Jugador'), res.map(x => h('th', { class: 'num' }, 'J' + x.j.num + (x.j.parcial ? '*' : ''))), h('th', { class: 'num' }, 'Total'), h('th', { class: 'num' }, 'Media'))),
+    h('tbody', {}, filas.map(f => h('tr', { style: f.ex ? 'opacity:.6' : '' }, h('td', {}, h('span', { class: 'pchip' }, jug(f.jid).p)), h('td', {}, jug(f.jid).n, h('div', { class: 'sub' }, jug(f.jid).c + (f.ex ? ' · ya no está' : ''))),
+      f.v.map(x => h('td', { class: 'num' }, x == null ? '' : x.nojugo || x.pts == null ? h('span', { class: 'muted' }, '–') : h('b', {}, (x.entraPor ? '↑' : '') + x.pts + (x.cap ? ' (C)' : '')))),
+      h('td', { class: 'num total' }, f.tot), h('td', { class: 'num' }, f.pj ? r1(f.tot / f.pj) : '–'))),
+      filaTot('Puntos de jugadores', res.map(x => x.r.total), r1(res.reduce((s, x) => s + x.r.total, 0)), 'border-top:2px solid var(--ink)'),
+      filaTot('Puntos extra', res.map(x => x.x || ''), res.reduce((s, x) => s + x.x, 0), ''),
+      filaTot('Total jornada', res.map(x => x.t), r1(res.reduce((s, x) => s + x.t, 0)), 'background:var(--accent-soft)'),
+      filaTot('Acumulado', acums, acums[acums.length - 1], '')))),
+    jors.some(j => j.parcial) ? h('p', { class: 'sub', style: 'margin:6px 0 0' }, '* Jornada partida: de momento solo los partidos adelantados.') : '');
 }
 
 /* ---------- Partidos ---------- */
@@ -1328,7 +1343,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) carg
 iniciar();
 </script>
 <script>
-window.WEB_VERSION='20261219150055';
+window.WEB_VERSION='20261219151115';
 (function(){let aviso=false;async function mira(){if(aviso)return;try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/WEB_VERSION='(\d+)'/);if(m&&m[1]!==window.WEB_VERSION){aviso=true;const d=document.createElement('div');d.id='avisoVersion';d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#1d6b45;color:#fff;padding:12px 14px;border-radius:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 6px 20px rgba(0,0,0,.25);font:15px system-ui,sans-serif';d.innerHTML='<span>Hay una versión nueva de la web.</span>';const b=document.createElement('button');b.textContent='Actualizar';b.style.cssText='background:#fff;color:#1d6b45;border:0;border-radius:8px;padding:8px 14px;font-weight:700';b.onclick=()=>location.replace(location.pathname+'?v='+Date.now()+location.hash);d.appendChild(b);document.body.appendChild(d);}}catch(e){}}
 setTimeout(mira,1500);setInterval(mira,300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)mira();});})();
 </script>
