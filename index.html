@@ -316,7 +316,7 @@ function ultimaEntrada(eid, kMin, kMax, conAdelanto = false) {
   const mira = (k, e) => {
     k = Number(k); if (k < kMin || k > kMax || (e.soloJornada && k !== kMax) || (e.fase === 'adelanto' && !(conAdelanto && k === kMax))) return;
     const clave = [k, e.guardado || ''];
-    if (!mejor || clave[0] > mejor[0] || (clave[0] === mejor[0] && clave[1] > mejor[1])) { mejor = clave; al = e; }
+    if (!mejor || clave[0] > mejor[0] || (clave[0] === mejor[0] && clave[1] > mejor[1])) { mejor = clave; al = { ...e, _k: k }; }
   };
   for (const doc of S.alineaciones) for (const [k, e] of Object.entries(doc.historial || {})) if ((e.equipo || doc.equipo) === eid) mira(k, e);
   // Alineaciones cambiadas por el administrador o un moderador (correcciones/alineaciones).
@@ -329,6 +329,8 @@ function procesarAlineacion(eid, jornada, al, fijos = new Set(), completar = tru
   // Fichaje «x por y»: el fichado ocupa el sitio del que se suelta; luego se quita a quien ya no está en la plantilla.
   let tit = [...al.titulares], sup = [...(al.suplentes || [])];
   for (const m of movimientos().filter(m => m.equipo === eid && m.desdeJornada <= jornada).sort((a, b) => a.desdeJornada - b.desdeJornada || (a.creado || '').localeCompare(b.creado || ''))) {
+    // Un fichaje anterior a cuando se guardó la alineación ya está en ella (si es de esa jornada o antes): no se vuelve a aplicar.
+    if (al.guardado && m.creado && m.creado < al.guardado && (al._k == null || m.desdeJornada <= al._k)) continue;
     if (!m.sale || !m.entra || fijos.has(m.sale) || libres.has(m.sale) || tit.includes(m.entra) || sup.includes(m.entra)) continue;
     tit = tit.map(x => x === m.sale ? m.entra : x); sup = sup.map(x => x === m.sale ? m.entra : x);
   }
@@ -1316,7 +1318,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) carg
 iniciar();
 </script>
 <script>
-window.WEB_VERSION='20261215125424';
+window.WEB_VERSION='20261219142915';
 (function(){let aviso=false;async function mira(){if(aviso)return;try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/WEB_VERSION='(\d+)'/);if(m&&m[1]!==window.WEB_VERSION){aviso=true;const d=document.createElement('div');d.id='avisoVersion';d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#1d6b45;color:#fff;padding:12px 14px;border-radius:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 6px 20px rgba(0,0,0,.25);font:15px system-ui,sans-serif';d.innerHTML='<span>Hay una versión nueva de la web.</span>';const b=document.createElement('button');b.textContent='Actualizar';b.style.cssText='background:#fff;color:#1d6b45;border:0;border-radius:8px;padding:8px 14px;font-weight:700';b.onclick=()=>location.replace(location.pathname+'?v='+Date.now()+location.hash);d.appendChild(b);document.body.appendChild(d);}}catch(e){}}
 setTimeout(mira,1500);setInterval(mira,300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)mira();});})();
 </script>
