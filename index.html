@@ -331,7 +331,8 @@ function procesarAlineacion(eid, jornada, al, fijos = new Set(), completar = tru
   for (const m of movimientos().filter(m => m.equipo === eid && m.desdeJornada <= jornada).sort((a, b) => a.desdeJornada - b.desdeJornada || (a.creado || '').localeCompare(b.creado || ''))) {
     // Un fichaje anterior a cuando se guardó la alineación ya está en ella (si es de esa jornada o antes): no se vuelve a aplicar.
     if (al.guardado && m.creado && m.creado < al.guardado && (al._k == null || m.desdeJornada <= al._k)) continue;
-    if (!m.sale || !m.entra || fijos.has(m.sale) || libres.has(m.sale) || tit.includes(m.entra) || sup.includes(m.entra)) continue;
+    // Nunca se sustituye a quien sigue en la plantilla: un fichaje solo ocupa el sitio de alguien que ya no está.
+    if (!m.sale || !m.entra || pl.includes(m.sale) || fijos.has(m.sale) || libres.has(m.sale) || tit.includes(m.entra) || sup.includes(m.entra)) continue;
     tit = tit.map(x => x === m.sale ? m.entra : x); sup = sup.map(x => x === m.sale ? m.entra : x);
   }
   // «libres»: jugadores que un moderador puso a mano en una jornada partida aunque el equipo ya no los tenga.
@@ -1036,17 +1037,26 @@ function reclamar(eid) {
   const d = miDoc();
   guardar(() => S.db.doc('alineaciones/' + S.yo).set({ ...(d || {}), equipo: eid, reclamado: new Date().toISOString(), historial: d?.historial || {} }), 'Ya gestionas ' + part(eid).nombre);
 }
+// Comprobación tras guardar: la alineación que muestra la web debe ser la que se acaba de guardar.
+function verificarGuardado(eid, j, tit, adelanto) {
+  setTimeout(() => {
+    const a = adelanto ? adelantoDe(eid, j) : alineacionEn(eid, j); if (!a) return;
+    const faltan = tit.filter(x => !a.titulares.includes(x)), sobran = a.titulares.filter(x => !tit.includes(x));
+    if (faltan.length || sobran.length) { console.error('Alineación distinta de la guardada', eid, j, { faltan, sobran });
+      toast(`Atención: la alineación de ${part(eid).nombre} no se ve como la guardaste (${faltan.map(x => jug(x).n).join(', ')}). Avisa al administrador.`); }
+  }, 2500);
+}
 async function guardarAlineacion(eid, ab, extra = {}) {
   const B = UI.borrador, d = miDoc(); limpiarBorrador(B, eid, ab);
   const historial = { ...(d?.historial || {}), [ab]: { formacion: B.formacion, titulares: B.titulares, suplentes: B.suplentes, capitan: B.capitan || null, ...((B.libres || []).some(x => B.titulares.includes(x) || B.suplentes.includes(x)) ? { libres: B.libres.filter(x => B.titulares.includes(x) || B.suplentes.includes(x)) } : {}), equipo: eid, guardado: new Date().toISOString(), ...extra } };
-  if (await guardar(() => S.db.doc('alineaciones/' + S.yo).update({ historial }), (extra.fase === 'adelanto' ? 'Partidos adelantados guardados para la jornada ' : 'Alineación guardada para la jornada ') + ab)) { UI.borrador = null; render(); }
+  if (await guardar(() => S.db.doc('alineaciones/' + S.yo).update({ historial }), (extra.fase === 'adelanto' ? 'Partidos adelantados guardados para la jornada ' : 'Alineación guardada para la jornada ') + ab)) { verificarGuardado(eid, ab, [...B.titulares], extra.fase === 'adelanto'); UI.borrador = null; render(); }
 }
 // El administrador o un moderador cambia la alineación de cualquier equipo: correcciones/alineaciones.equipos[eid][jornada].
 async function guardarAlineacionMod(eid, j, extra = {}) {
   limpiarBorrador(UI.borrador, eid, j);
   const B = UI.borrador, actual = S.correcciones.alineaciones?.equipos || {};
   const equipos = { ...actual, [eid]: { ...(actual[eid] || {}), [j]: { formacion: B.formacion, titulares: B.titulares, suplentes: B.suplentes, capitan: B.capitan || null, ...((B.libres || []).some(x => B.titulares.includes(x) || B.suplentes.includes(x)) ? { libres: B.libres.filter(x => B.titulares.includes(x) || B.suplentes.includes(x)) } : {}), equipo: eid, guardado: new Date().toISOString(), autor: S.yo, fuente: 'moderador', ...(j < jornadaAbierta() ? { soloJornada: true } : {}), ...extra } } };
-  if (await guardar(() => S.db.doc('correcciones/alineaciones').set({ equipos }), `Alineación de ${part(eid).nombre} guardada para la jornada ${j}`)) { UI.borrador = null; UI.editMod = null; render(); }
+  if (await guardar(() => S.db.doc('correcciones/alineaciones').set({ equipos }), `Alineación de ${part(eid).nombre} guardada para la jornada ${j}`)) { verificarGuardado(eid, j, [...B.titulares], extra.fase === 'adelanto'); UI.borrador = null; UI.editMod = null; render(); }
 }
 // Cambio rápido de capitán por el administrador o un moderador: guarda la alineación actual con el nuevo capitán.
 async function cambiarCapitanMod(eid, j, cap) {
@@ -1318,7 +1328,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) carg
 iniciar();
 </script>
 <script>
-window.WEB_VERSION='20261219142915';
+window.WEB_VERSION='20261219150055';
 (function(){let aviso=false;async function mira(){if(aviso)return;try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/WEB_VERSION='(\d+)'/);if(m&&m[1]!==window.WEB_VERSION){aviso=true;const d=document.createElement('div');d.id='avisoVersion';d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#1d6b45;color:#fff;padding:12px 14px;border-radius:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 6px 20px rgba(0,0,0,.25);font:15px system-ui,sans-serif';d.innerHTML='<span>Hay una versión nueva de la web.</span>';const b=document.createElement('button');b.textContent='Actualizar';b.style.cssText='background:#fff;color:#1d6b45;border:0;border-radius:8px;padding:8px 14px;font-weight:700';b.onclick=()=>location.replace(location.pathname+'?v='+Date.now()+location.hash);d.appendChild(b);document.body.appendChild(d);}}catch(e){}}
 setTimeout(mira,1500);setInterval(mira,300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)mira();});})();
 </script>
